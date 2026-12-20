@@ -10,8 +10,11 @@ final class WidowGlowTUI {
     private var selection = 0
     private var running = true
     private var preview = KeyboardMatrix()
-    private var message = "Arrows move, Enter applies, Q quits."
-    private var lastPreviewTick = Date.timeIntervalSinceReferenceDate
+    private var message = "Ready"
+    private let palette: [RGBColor] = [
+        .red, .green, .blue, .cyan, .magenta, .yellow, .white, .orange,
+        RGBColor(r: 255, g: 64, b: 160), RGBColor(r: 80, g: 160, b: 255)
+    ]
 
     init(controller: KeyboardController) {
         self.controller = controller
@@ -36,7 +39,9 @@ final class WidowGlowTUI {
 
         _ = controller.refresh()
         applyCurrent(showErrors: false)
-        startLocalPreviewIfNeeded()
+        if settings.softwarePatternEnabled {
+            controller.startPattern(settings.pattern)
+        }
 
         while running {
             updatePreview()
@@ -44,12 +49,6 @@ final class WidowGlowTUI {
             if let byte = terminal.readByte() {
                 handle(byte)
             }
-        }
-    }
-
-    private func startLocalPreviewIfNeeded() {
-        if settings.softwarePatternEnabled {
-            controller.startPattern(settings.pattern)
         }
     }
 
@@ -61,7 +60,9 @@ final class WidowGlowTUI {
         } else if controller.lastFrame.cells.contains(where: { $0 != .black }) {
             preview = controller.lastFrame
         } else {
-            preview = controller.renderPreview()
+            var idle = KeyboardMatrix()
+            idle.fillPhysicalKeys(settings.softwarePatternEnabled ? settings.pattern.baseColor : settings.staticColor)
+            preview = idle
         }
     }
 
@@ -80,13 +81,13 @@ final class WidowGlowTUI {
             }
             SettingsStore.shared.save(settings)
             if !controller.isConnected {
-                message = "Disconnected (press r to retry)"
+                message = "Disconnected · press c to reconnect"
             }
         } catch {
             if settings.softwarePatternEnabled {
                 controller.startPattern(settings.pattern)
             }
-            message = showErrors ? error.localizedDescription : "Disconnected (press r to retry)"
+            message = showErrors ? error.localizedDescription : "Disconnected · press c to reconnect"
         }
     }
 
@@ -116,10 +117,17 @@ final class WidowGlowTUI {
         case UInt8(ascii: "]"):
             settings.brightnessPercent = min(100, settings.brightnessPercent + 5)
             applyCurrent()
-        case UInt8(ascii: "r"):
-            retryConnection()
-        case UInt8(ascii: "R"):
+        case UInt8(ascii: "r"), UInt8(ascii: "R"):
             settings.pattern.rainbow.toggle()
+            applyCurrent()
+        case UInt8(ascii: "c"), UInt8(ascii: "C"):
+            retryConnection()
+        case UInt8(ascii: "b"), UInt8(ascii: "B"):
+            settings.pattern.baseColor = nextColor(after: settings.pattern.baseColor)
+            settings.staticColor = settings.pattern.baseColor
+            applyCurrent()
+        case UInt8(ascii: "a"), UInt8(ascii: "A"):
+            settings.pattern.accentColor = nextColor(after: settings.pattern.accentColor)
             applyCurrent()
         case UInt8(ascii: "-"):
             settings.pattern.speed = max(0.05, settings.pattern.speed - 0.05)
@@ -132,12 +140,19 @@ final class WidowGlowTUI {
         }
     }
 
+    private func nextColor(after color: RGBColor) -> RGBColor {
+        if let index = palette.firstIndex(of: color) {
+            return palette[(index + 1) % palette.count]
+        }
+        return palette[0]
+    }
+
     private func retryConnection() {
         if controller.refresh() {
             applyCurrent()
-            message = "Connected to Razer BlackWidow V3"
+            message = "Connected to BlackWidow V3"
         } else {
-            message = "Disconnected (press r to retry)"
+            message = "Disconnected · press c to reconnect"
         }
     }
 
@@ -183,17 +198,17 @@ final class WidowGlowTUI {
             settings.softwarePatternEnabled = false
             applyCurrent()
             if controller.isConnected {
-                message = "Hardware effect: \(settings.hardwareEffect.displayName)"
+                message = "Hardware effect · \(settings.hardwareEffect.displayName)"
             }
         case 1:
             settings.pattern.pattern = SoftwarePattern.allCases[selection]
             settings.softwarePatternEnabled = true
             applyCurrent()
             if controller.isConnected {
-                message = "Pattern: \(settings.pattern.pattern.displayName)"
+                message = "Pattern · \(settings.pattern.pattern.displayName)"
             }
             if settings.pattern.pattern.isReactive && !controller.inputMonitoringGranted {
-                message += "  Tip: grant Input Monitoring for live key reactions."
+                message += " · grant Input Monitoring for live key reactions"
             }
         default:
             let diagnostics: [DiagnosticColor] = [.red, .green, .blue, .white, .off]
@@ -203,91 +218,289 @@ final class WidowGlowTUI {
                 controller.stopPattern()
                 try controller.runDiagnostic(diagnostic)
                 preview = controller.lastFrame
-                message = "Diagnostic: \(diagnostic.displayName)"
+                message = "Diagnostic · \(diagnostic.displayName)"
             } catch {
                 preview = LEDDiagnostics.fullBoard(diagnostic)
-                message = controller.isConnected ? error.localizedDescription : "Disconnected (press r to retry)"
+                message = controller.isConnected ? error.localizedDescription : "Disconnected · press c to reconnect"
             }
         }
     }
 
     private func draw() {
         let size = terminal.terminalSize()
-        var out = ANSI.clear
-        out += ANSI.fg(0, 220, 255) + "WidowGlow TUI" + ANSI.reset
-        out += "  BlackWidow V3  "
-        if controller.isConnected {
-            out += ANSI.fg(80, 220, 120) + "connected" + ANSI.reset
-        } else {
-            out += ANSI.fg(240, 160, 40) + "Disconnected (press r to retry)" + ANSI.reset
-        }
-        out += "\n"
-        out += tabTitle(0, "Lighting") + "  " + tabTitle(1, "Patterns") + "  " + tabTitle(2, "Diagnostics") + "\n\n"
-        out += renderKeyboard(preview, columns: size.cols)
-        out += "\nBrightness \(settings.brightnessPercent)%   Speed \(String(format: "%.2f", settings.pattern.speed))   Rainbow \(settings.pattern.rainbow ? "on" : "off")\n"
-        out += "Base \(settings.pattern.baseColor.hexString)  Accent \(settings.pattern.accentColor.hexString)\n\n"
-
-        switch tab {
-        case 0:
-            let effects = HardwareEffect.allCases.filter { $0 != .custom }
-            for (index, effect) in effects.enumerated() {
-                out += row(index == selection, effect.displayName)
-            }
-        case 1:
-            for (index, pattern) in SoftwarePattern.allCases.enumerated() {
-                out += row(index == selection, pattern.displayName)
-            }
-        default:
-            let labels = ["Full Red", "Full Green", "Full Blue", "Full White", "Off"]
-            for (index, label) in labels.enumerated() {
-                out += row(index == selection, label)
-            }
-            out += "\nSingle-key isolation: widowglow-cli diag key W red\n"
-        }
-
-        out += "\n" + clip(message, width: size.cols) + "\n"
-        out += clip("Tab/arrows panels  Enter apply  [ ] brightness  -/= speed  r retry  R rainbow  Q quit", width: size.cols) + "\n"
-        fputs(out, stdout)
-        fflush(stdout)
-    }
-
-    private func tabTitle(_ index: Int, _ title: String) -> String {
-        if tab == index {
-            return ANSI.bg(0, 90, 140) + ANSI.fg(255, 255, 255) + " \(title) " + ANSI.reset
-        }
-        return " \(title) "
-    }
-
-    private func row(_ selected: Bool, _ title: String) -> String {
-        selected ? ANSI.fg(0, 0, 0) + ANSI.bg(0, 220, 255) + "> \(title)" + ANSI.reset + "\n" : "  \(title)\n"
-    }
-
-    private func renderKeyboard(_ matrix: KeyboardMatrix, columns: Int) -> String {
-        let cellWidth = columns >= 46 ? 2 : 1
+        let width = max(40, size.cols)
+        let height = max(16, size.rows)
         var lines: [String] = []
+
+        lines.append(contentsOf: headerLines(width: width))
+        lines.append(contentsOf: previewLines(width: width))
+        lines.append(contentsOf: panelLines(width: width, remaining: max(6, height - lines.count - 1)))
+        while lines.count < height - 1 {
+            lines.append("")
+        }
+        if lines.count > height - 1 {
+            lines = Array(lines.prefix(height - 1))
+        }
+        lines.append(footerLine(width: width))
+
+        var frame = ""
+        for (index, line) in lines.enumerated() {
+            frame += ANSI.move(index + 1, 1) + ANSI.clearLine + clipVisible(line, width: width)
+        }
+        terminal.writeAll(frame)
+    }
+
+    private func headerLines(width: Int) -> [String] {
+        let inner = width - 2
+        let title = ANSI.bold + ANSI.white + "◆ WidowGlow" + ANSI.reset + ANSI.muted + "  BlackWidow V3" + ANSI.reset
+        let badge: String
+        if controller.isConnected {
+            badge = ANSI.emerald + "● Connected · \(settings.brightnessPercent)%" + ANSI.reset
+        } else {
+            badge = ANSI.amber + "○ Disconnected" + ANSI.reset
+        }
+        let titleLine = padBetween(left: " " + title, right: badge + " ", width: inner)
+        let tabs = tabPills()
+        return [
+            boxTop(width: width, title: nil),
+            boxRow(titleLine, width: width),
+            boxRow(" " + tabs, width: width),
+            boxBottom(width: width)
+        ]
+    }
+
+    private func tabPills() -> String {
+        let names = ["1 Lighting", "2 Patterns", "3 Diagnostics"]
+        return names.enumerated().map { index, name in
+            if index == tab {
+                return ANSI.bg(36, 48, 64) + ANSI.cyan + ANSI.bold + " \(name) " + ANSI.reset
+            }
+            return ANSI.muted + " \(name) " + ANSI.reset
+        }.joined(separator: ANSI.slate + "·" + ANSI.reset)
+    }
+
+    private func previewLines(width: Int) -> [String] {
+        var lines = [boxTop(width: width, title: "Live Keyboard Preview")]
+        let inner = width - 4
+        let useGap = inner >= 66
+        let cell = useGap ? 2 : 1
+        let gap = useGap ? 1 : 0
+        let keyboardWidth = KeyboardMatrix.cols * cell + (KeyboardMatrix.cols - 1) * gap
+        let leftPad = max(0, (inner - keyboardWidth) / 2)
+
         for row in 0..<KeyboardMatrix.rows {
-            var line = ""
-            var used = 0
+            var content = String(repeating: " ", count: leftPad)
             for col in 0..<KeyboardMatrix.cols {
-                if used + cellWidth > columns {
-                    break
+                if col > 0 && gap > 0 {
+                    content += " "
                 }
                 if USQWERTYLayout.key(row: row, col: col) == nil {
-                    line += String(repeating: " ", count: cellWidth)
+                    content += String(repeating: " ", count: cell)
                 } else {
-                    let color = matrix[row, col]
-                    line += ANSI.bg(color.r, color.g, color.b) + String(repeating: " ", count: cellWidth) + ANSI.reset
+                    let color = preview[row, col]
+                    let glyph = cell == 2 ? "██" : "█"
+                    content += ANSI.fg(color.r, color.g, color.b) + glyph + ANSI.reset
                 }
-                used += cellWidth
             }
-            lines.append(line)
+            lines.append(boxRow(" " + content, width: width))
         }
-        return lines.joined(separator: "\n") + "\n"
+        lines.append(boxBottom(width: width))
+        return lines
     }
 
-    private func clip(_ text: String, width: Int) -> String {
-        if text.count <= width { return text }
-        return String(text.prefix(max(0, width)))
+    private func panelLines(width: Int, remaining: Int) -> [String] {
+        let titles = ["Lighting", "Patterns", "Diagnostics"]
+        var lines = [boxTop(width: width, title: titles[tab])]
+        let items = panelItems()
+        let reserved = 5
+        let visible = max(1, remaining - reserved - 2)
+        let start = max(0, min(selection - visible + 1, max(0, items.count - visible)))
+        let end = min(items.count, start + visible)
+
+        for index in start..<end {
+            let item = items[index]
+            let pointer = index == selection ? ANSI.cyan + "❯" + ANSI.reset : " "
+            let active = item.active ? ANSI.emerald + " ●" + ANSI.reset : "  "
+            let label = index == selection
+                ? ANSI.bold + ANSI.white + item.title + ANSI.reset
+                : ANSI.white + item.title + ANSI.reset
+            let detail = ANSI.muted + "  " + item.detail + ANSI.reset
+            lines.append(boxRow(" \(pointer) \(label)\(active)\(detail)", width: width))
+        }
+
+        lines.append(boxRow(" " + controlsLine(), width: width))
+        lines.append(boxRow(" " + swatchLine(), width: width))
+        lines.append(boxRow(" " + ANSI.muted + message + ANSI.reset, width: width))
+        lines.append(boxBottom(width: width))
+        return lines
+    }
+
+    private struct PanelItem {
+        var title: String
+        var detail: String
+        var active: Bool
+    }
+
+    private func panelItems() -> [PanelItem] {
+        switch tab {
+        case 0:
+            return HardwareEffect.allCases.filter { $0 != .custom }.map { effect in
+                PanelItem(
+                    title: effect.displayName,
+                    detail: hardwareDetail(effect),
+                    active: !settings.softwarePatternEnabled && settings.hardwareEffect == effect
+                )
+            }
+        case 1:
+            return SoftwarePattern.allCases.map { pattern in
+                PanelItem(
+                    title: pattern.displayName,
+                    detail: pattern.isReactive ? "Reactive software pattern" : "Animated software pattern",
+                    active: settings.softwarePatternEnabled && settings.pattern.pattern == pattern
+                )
+            }
+        default:
+            let labels: [(String, String, DiagnosticColor)] = [
+                ("Full Red", "Board diagnostic · #FF0000", .red),
+                ("Full Green", "Board diagnostic · #00FF00", .green),
+                ("Full Blue", "Board diagnostic · #0000FF", .blue),
+                ("Full White", "Board diagnostic · #FFFFFF", .white),
+                ("Off", "Turn every LED off", .off)
+            ]
+            return labels.map { PanelItem(title: $0.0, detail: $0.1, active: false) }
+        }
+    }
+
+    private func hardwareDetail(_ effect: HardwareEffect) -> String {
+        switch effect {
+        case .off: return "Hardware LEDs off"
+        case .static: return "Solid colour from the base swatch"
+        case .breathing: return "Hardware breathing effect"
+        case .spectrum: return "Hardware spectrum cycle"
+        case .wave: return "Hardware wave effect"
+        case .reactive: return "Hardware reactive lighting"
+        case .starlight: return "Hardware starlight effect"
+        case .custom: return "Custom frame"
+        }
+    }
+
+    private func controlsLine() -> String {
+        let brightness = bar(value: Double(settings.brightnessPercent) / 100.0, width: 10)
+        let speed = bar(value: settings.pattern.speed, width: 10)
+        return ANSI.muted + "Brightness " + ANSI.reset + brightness
+            + ANSI.white + " \(settings.brightnessPercent)%" + ANSI.reset
+            + ANSI.muted + "   Speed " + ANSI.reset + speed
+            + ANSI.white + String(format: " %.2f", settings.pattern.speed) + ANSI.reset
+    }
+
+    private func swatchLine() -> String {
+        let base = settings.pattern.baseColor
+        let accent = settings.pattern.accentColor
+        return ANSI.fg(base.r, base.g, base.b) + "██" + ANSI.reset
+            + ANSI.muted + " Base \(base.hexString)" + ANSI.reset
+            + ANSI.muted + "  ·  " + ANSI.reset
+            + ANSI.fg(accent.r, accent.g, accent.b) + "██" + ANSI.reset
+            + ANSI.muted + " Accent \(accent.hexString)" + ANSI.reset
+            + ANSI.muted + "  ·  Rainbow: " + ANSI.reset
+            + (settings.pattern.rainbow ? ANSI.coral + "On" : ANSI.muted + "Off")
+            + ANSI.reset
+    }
+
+    private func bar(value: Double, width: Int) -> String {
+        let filled = Int((max(0, min(1, value)) * Double(width)).rounded())
+        let empty = max(0, width - filled)
+        return ANSI.cyan + String(repeating: "█", count: filled) + ANSI.reset
+            + ANSI.slate + String(repeating: "░", count: empty) + ANSI.reset
+    }
+
+    private func footerLine(width: Int) -> String {
+        let text: String
+        if width >= 120 {
+            text = "↑↓ navigate · Enter apply · Tab/1-3 tabs · [ ] brightness · -/+ speed · b/a colors · r rainbow · c reconnect · q quit"
+        } else if width >= 100 {
+            text = "↑↓ · Enter · Tab/1-3 · [ ] bright · -/+ speed · b/a · r rainbow · c reconnect · q quit"
+        } else {
+            text = "↑↓ · Enter · Tab · [ ] · -/+ · b/a · r rainbow · c reconnect · q"
+        }
+        return ANSI.muted + clipVisible(text, width: width) + ANSI.reset
+    }
+
+    private func boxTop(width: Int, title: String?) -> String {
+        let inner = max(0, width - 2)
+        if let title {
+            let label = "─ \(title) "
+            let remain = max(0, inner - visibleCount(label))
+            return ANSI.slate + "╭" + label + String(repeating: "─", count: remain) + "╮" + ANSI.reset
+        }
+        return ANSI.slate + "╭" + String(repeating: "─", count: inner) + "╮" + ANSI.reset
+    }
+
+    private func boxBottom(width: Int) -> String {
+        ANSI.slate + "╰" + String(repeating: "─", count: max(0, width - 2)) + "╯" + ANSI.reset
+    }
+
+    private func boxRow(_ content: String, width: Int) -> String {
+        let inner = max(0, width - 2)
+        let clipped = clipVisible(content, width: inner)
+        let pad = max(0, inner - visibleCount(clipped))
+        return ANSI.slate + "│" + ANSI.reset + clipped + String(repeating: " ", count: pad) + ANSI.slate + "│" + ANSI.reset
+    }
+
+    private func padBetween(left: String, right: String, width: Int) -> String {
+        let gap = max(1, width - visibleCount(left) - visibleCount(right))
+        return left + String(repeating: " ", count: gap) + right
+    }
+
+    private func clipVisible(_ text: String, width: Int) -> String {
+        var visible = 0
+        var result = ""
+        var index = text.startIndex
+        while index < text.endIndex {
+            if text[index] == "\u{001B}" {
+                let start = index
+                index = text.index(after: index)
+                if index < text.endIndex && text[index] == "[" {
+                    index = text.index(after: index)
+                    while index < text.endIndex {
+                        let ch = text[index]
+                        index = text.index(after: index)
+                        if ch.isLetter { break }
+                    }
+                }
+                result += text[start..<index]
+                continue
+            }
+            if visible >= width { break }
+            result.append(text[index])
+            visible += 1
+            index = text.index(after: index)
+        }
+        if text.contains("\u{001B}") {
+            result += ANSI.reset
+        }
+        return result
+    }
+
+    private func visibleCount(_ text: String) -> Int {
+        var visible = 0
+        var index = text.startIndex
+        while index < text.endIndex {
+            if text[index] == "\u{001B}" {
+                index = text.index(after: index)
+                if index < text.endIndex && text[index] == "[" {
+                    index = text.index(after: index)
+                    while index < text.endIndex {
+                        let ch = text[index]
+                        index = text.index(after: index)
+                        if ch.isLetter { break }
+                    }
+                }
+                continue
+            }
+            visible += 1
+            index = text.index(after: index)
+        }
+        return visible
     }
 }
 

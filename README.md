@@ -93,15 +93,16 @@ On a universal build the release binary may also appear under `.build/apple/Prod
 swift run widowglow-cli tui
 ```
 
-The TUI uses POSIX `termios` raw mode and 24-bit ANSI colour. It shows a live 6×22 preview and three tabs: Lighting, Patterns, and Diagnostics. If the keyboard is not attached, the TUI still opens with a `Disconnected (press r to retry)` banner so the preview can be tested.
+The TUI uses POSIX `termios` raw mode and 24-bit ANSI colour. It draws a boxed header, a live 6×22 keyboard preview, and Lighting / Patterns / Diagnostics panels. If the keyboard is not attached, the TUI still opens with a disconnected badge so the preview can be tested.
 
-- `Tab` or Left/Right switches tabs
+- `Tab`, Left/Right, or `1`/`2`/`3` switches tabs
 - Up/Down moves the selection
 - Enter or Space applies the selected item
 - `[` / `]` adjusts brightness
 - `-` / `=` adjusts pattern speed
-- `r` retries the USB connection
-- `R` toggles rainbow
+- `b` / `a` cycles base and accent colours
+- `r` toggles rainbow
+- `c` reconnects to the keyboard
 - `Q` or Esc quits
 
 The terminal is restored on exit and on `SIGINT` / `SIGTERM`.
