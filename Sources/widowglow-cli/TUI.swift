@@ -61,7 +61,7 @@ final class WidowGlowTUI {
             preview = controller.lastFrame
         } else {
             var idle = KeyboardMatrix()
-            idle.fillPhysicalKeys(settings.softwarePatternEnabled ? settings.pattern.baseColor : settings.staticColor)
+            idle.fill(settings.softwarePatternEnabled ? settings.pattern.baseColor : settings.staticColor)
             preview = idle
         }
     }

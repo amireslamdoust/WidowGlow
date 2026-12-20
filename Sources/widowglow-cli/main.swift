@@ -81,8 +81,10 @@ struct CLI {
         try controller.setBrightness(percent: 100)
         controller.startPattern(config)
         print("Running pattern \(pattern.displayName). Press Ctrl+C to stop.")
-        if !controller.inputMonitoringGranted {
-            print("Input Monitoring is not granted; reactive patterns will animate without live key presses.")
+        if controller.keyListenerActive {
+            print("Key listener: active")
+        } else {
+            print("Input Monitoring not granted")
         }
         RunLoop.main.run()
     }
@@ -170,7 +172,7 @@ struct CLI {
           widowglow-cli diag key <name> [red|green|blue|white] [--dim]
 
         Hardware effects: off, static, breathing, spectrum, wave, reactive, starlight
-        Software patterns: rippleExplosion, crosshairLaser, fireworkSparks, keyTrail,
+        Software patterns: rippleExplosion, reactiveBurst, crosshairLaser, fireworkSparks, keyTrail,
           typingHeatmap, matrixRain, fireEmbers, auroraPlasma, cyberpunkPulse,
           radarSweep, raindrops, knightRider
         """

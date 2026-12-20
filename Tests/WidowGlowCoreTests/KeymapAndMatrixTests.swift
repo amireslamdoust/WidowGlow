@@ -10,15 +10,17 @@ final class KeymapAndMatrixTests: XCTestCase {
 
     func testWASDAndEscapeMapToExpectedCells() {
         XCTAssertEqual(USQWERTYLayout.key(named: "Esc")?.row, 0)
-        XCTAssertEqual(USQWERTYLayout.key(named: "Esc")?.col, 0)
+        XCTAssertEqual(USQWERTYLayout.key(named: "Esc")?.col, 1)
         XCTAssertEqual(USQWERTYLayout.key(named: "W")?.row, 2)
-        XCTAssertEqual(USQWERTYLayout.key(named: "W")?.col, 2)
+        XCTAssertEqual(USQWERTYLayout.key(named: "W")?.col, 3)
         XCTAssertEqual(USQWERTYLayout.key(named: "A")?.row, 3)
-        XCTAssertEqual(USQWERTYLayout.key(named: "A")?.col, 1)
-        XCTAssertEqual(USQWERTYLayout.key(named: "S")?.col, 2)
-        XCTAssertEqual(USQWERTYLayout.key(named: "D")?.col, 3)
+        XCTAssertEqual(USQWERTYLayout.key(named: "A")?.col, 2)
+        XCTAssertEqual(USQWERTYLayout.key(named: "S")?.col, 3)
+        XCTAssertEqual(USQWERTYLayout.key(named: "D")?.col, 4)
         XCTAssertEqual(USQWERTYLayout.key(named: "Space")?.row, 5)
-        XCTAssertEqual(USQWERTYLayout.key(named: "Space")?.col, 6)
+        XCTAssertEqual(USQWERTYLayout.key(named: "Space")?.col, 7)
+        XCTAssertEqual(USQWERTYLayout.key(named: "LShift")?.col, 1)
+        XCTAssertNil(USQWERTYLayout.key(row: 0, col: 0))
     }
 
     func testMacKeyCodesRoundTrip() {
@@ -52,7 +54,7 @@ final class KeymapAndMatrixTests: XCTestCase {
 
     func testNamedLookupAcceptsAliasesAndCoordinates() {
         XCTAssertEqual(USQWERTYLayout.key(named: "backspace")?.label, "Bksp")
-        XCTAssertEqual(USQWERTYLayout.key(named: "2,2")?.label, "W")
+        XCTAssertEqual(USQWERTYLayout.key(named: "2,3")?.label, "W")
         XCTAssertNil(USQWERTYLayout.key(named: "not-a-key"))
     }
 }

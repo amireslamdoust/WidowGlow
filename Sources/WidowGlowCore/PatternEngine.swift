@@ -51,6 +51,8 @@ public final class PatternEngine: @unchecked Sendable {
         switch configuration.pattern {
         case .rippleExplosion:
             return renderRipple(at: time)
+        case .reactiveBurst:
+            return renderReactiveBurst(at: time)
         case .crosshairLaser:
             return renderCrosshair(at: time)
         case .fireworkSparks:
@@ -101,29 +103,67 @@ public final class PatternEngine: @unchecked Sendable {
 
     private func renderRipple(at time: TimeInterval) -> KeyboardMatrix {
         var matrix = KeyboardMatrix()
-        matrix.fillPhysicalKeys(configuration.baseColor)
-        let speed = 6.0 + configuration.speed * 16.0
+        matrix.fill(configuration.baseColor)
+        let speed = 7.0 + configuration.speed * 18.0
         for event in events {
             let age = time - event.timestamp
             guard age >= 0 else { continue }
             let radius = age * speed
-            let fade = max(0, 1.0 - age / 1.6)
+            let fade = max(0, 1.0 - age / 1.8)
             guard fade > 0 else { continue }
-            for key in USQWERTYLayout.keys {
-                let dr = Double(key.row - event.row)
-                let dc = Double(key.col - event.col) * 0.55
-                let distance = (dr * dr + dc * dc).squareRoot()
-                let ring = abs(distance - radius)
-                var intensity = 0.0
-                if ring < 1.15 {
-                    intensity = (1.0 - ring / 1.15) * fade
+            for row in 0..<KeyboardMatrix.rows {
+                for col in 0..<KeyboardMatrix.cols {
+                    let dr = Double(row - event.row)
+                    let dc = Double(col - event.col) * 0.55
+                    let distance = (dr * dr + dc * dc).squareRoot()
+                    let ring = abs(distance - radius)
+                    var intensity = 0.0
+                    if ring < 1.35 {
+                        intensity = (1.0 - ring / 1.35) * fade
+                    } else if distance < radius && distance > radius - 2.4 {
+                        intensity = 0.35 * fade * (1.0 - (radius - distance) / 2.4)
+                    }
+                    if distance < 0.9 {
+                        intensity = max(intensity, fade)
+                    }
+                    if intensity > 0 {
+                        let wave = configuration.rainbow
+                            ? RGBColor.hsv(h: Double((row * 22 + col) * 17) + time * 80, s: 1, v: 1)
+                            : configuration.accentColor.mixed(with: .white, amount: 0.35)
+                        matrix[row, col] = matrix[row, col].mixed(with: wave, amount: min(1, intensity))
+                    }
                 }
-                if distance < 0.8 {
-                    intensity = max(intensity, fade)
-                }
-                if intensity > 0 {
-                    let color = accent(for: key.frameIndex + Int(radius * 10), time: time, fallback: configuration.accentColor)
-                    matrix[key.row, key.col] = matrix[key.row, key.col].mixed(with: color, amount: intensity)
+            }
+        }
+        return matrix
+    }
+
+    private func renderReactiveBurst(at time: TimeInterval) -> KeyboardMatrix {
+        var matrix = KeyboardMatrix()
+        matrix.fill(configuration.baseColor)
+        let lifetime = 0.55 + (1.0 - configuration.speed) * 0.45
+        let maxRadius = 3.2 + configuration.speed * 0.8
+        for event in events {
+            let age = time - event.timestamp
+            guard age >= 0, age < lifetime else { continue }
+            let progress = age / lifetime
+            let fade = max(0, 1.0 - progress)
+            let radius = 0.4 + progress * maxRadius
+            for row in 0..<KeyboardMatrix.rows {
+                for col in 0..<KeyboardMatrix.cols {
+                    let dr = Double(row - event.row)
+                    let dc = Double(col - event.col) * 0.55
+                    let distance = (dr * dr + dc * dc).squareRoot()
+                    guard distance <= radius + 0.85 else { continue }
+                    let bloom = max(0, 1.0 - distance / (radius + 0.85))
+                    var intensity = bloom * fade
+                    if distance < 0.7 {
+                        intensity = max(intensity, min(1, 0.55 + fade * 0.45))
+                    }
+                    let burst = configuration.rainbow
+                        ? RGBColor.hsv(h: Double((row * 22 + col) * 19) + age * 140, s: 1, v: 1)
+                        : configuration.accentColor.mixed(with: .white, amount: distance < 0.7 ? 0.55 : 0.25)
+                    matrix[row, col] = matrix[row, col].mixed(with: burst, amount: min(1, intensity))
                 }
             }
         }
@@ -132,21 +172,17 @@ public final class PatternEngine: @unchecked Sendable {
 
     private func renderCrosshair(at time: TimeInterval) -> KeyboardMatrix {
         var matrix = KeyboardMatrix()
-        matrix.fillPhysicalKeys(configuration.baseColor.scaled(by: 0.18))
+            matrix.fill(configuration.baseColor.scaled(by: 0.18))
         for event in events {
             let age = time - event.timestamp
             let fade = max(0, 1.0 - age / 0.85)
             guard fade > 0 else { continue }
             let color = accent(for: event.row * 22 + event.col, time: time, fallback: configuration.accentColor).scaled(by: fade)
             for col in 0..<KeyboardMatrix.cols {
-                if USQWERTYLayout.key(row: event.row, col: col) != nil {
-                    matrix[event.row, col] = matrix[event.row, col].adding(color)
-                }
+                matrix[event.row, col] = matrix[event.row, col].adding(color)
             }
             for row in 0..<KeyboardMatrix.rows {
-                if USQWERTYLayout.key(row: row, col: event.col) != nil {
-                    matrix[row, event.col] = matrix[row, event.col].adding(color)
-                }
+                matrix[row, event.col] = matrix[row, event.col].adding(color)
             }
         }
         return matrix
@@ -170,7 +206,7 @@ public final class PatternEngine: @unchecked Sendable {
 
     private func renderFireworks(at time: TimeInterval) -> KeyboardMatrix {
         var matrix = KeyboardMatrix()
-        matrix.fillPhysicalKeys(configuration.baseColor.scaled(by: 0.12))
+        matrix.fill(configuration.baseColor.scaled(by: 0.12))
         if events.isEmpty && sparks.isEmpty && time - lastAmbientSpawn > 0.9 {
             lastAmbientSpawn = time
             let key = USQWERTYLayout.keys[Int(nextRandom() % UInt64(USQWERTYLayout.keys.count))]
@@ -195,7 +231,7 @@ public final class PatternEngine: @unchecked Sendable {
 
     private func renderTrail(at time: TimeInterval) -> KeyboardMatrix {
         var matrix = KeyboardMatrix()
-        matrix.fillPhysicalKeys(configuration.baseColor.scaled(by: 0.15))
+        matrix.fill(configuration.baseColor.scaled(by: 0.15))
         for event in events {
             let age = time - event.timestamp
             let fade = max(0, 1.0 - age / (0.4 + configuration.speed))
@@ -208,13 +244,15 @@ public final class PatternEngine: @unchecked Sendable {
 
     private func renderHeatmap() -> KeyboardMatrix {
         var matrix = KeyboardMatrix()
-        for key in USQWERTYLayout.keys {
-            let value = heat[key.frameIndex]
-            let cold = configuration.baseColor.scaled(by: 0.12)
-            let hot = configuration.rainbow
-                ? RGBColor.hsv(h: (1 - value) * 240, s: 1, v: 0.3 + value * 0.7)
-                : configuration.accentColor
-            matrix[key.row, key.col] = cold.mixed(with: hot, amount: value)
+        for row in 0..<KeyboardMatrix.rows {
+            for col in 0..<KeyboardMatrix.cols {
+                let value = heat[row * KeyboardMatrix.cols + col]
+                let cold = configuration.baseColor.scaled(by: 0.12)
+                let hot = configuration.rainbow
+                    ? RGBColor.hsv(h: (1 - value) * 240, s: 1, v: 0.3 + value * 0.7)
+                    : configuration.accentColor
+                matrix[row, col] = cold.mixed(with: hot, amount: value)
+            }
         }
         return matrix
     }
@@ -229,7 +267,6 @@ public final class PatternEngine: @unchecked Sendable {
             }
             let head = rainHeads[col]
             for row in 0..<KeyboardMatrix.rows {
-                guard USQWERTYLayout.key(row: row, col: col) != nil else { continue }
                 let dist = head - Double(row)
                 if dist >= 0 && dist < 4.5 {
                     let intensity = max(0, 1.0 - dist / 4.5)
@@ -247,18 +284,20 @@ public final class PatternEngine: @unchecked Sendable {
 
     private func renderFire(at time: TimeInterval) -> KeyboardMatrix {
         var matrix = KeyboardMatrix()
-        for key in USQWERTYLayout.keys {
-            let n = noise(x: Double(key.col) * 0.37, y: Double(key.row) * 0.8 - time * (1.5 + configuration.speed * 3))
-            let height = 1.0 - Double(key.row) / Double(KeyboardMatrix.rows - 1)
-            let heatValue = max(0, min(1, n * 0.75 + height * 0.55))
-            let color: RGBColor
-            if configuration.rainbow {
-                color = RGBColor.hsv(h: 20 + heatValue * 40, s: 1, v: heatValue)
-            } else {
-                let ember = RGBColor(r: 255, g: UInt8(40 + heatValue * 140), b: UInt8(heatValue * 20))
-                color = configuration.baseColor.scaled(by: 0.2).mixed(with: ember.mixed(with: configuration.accentColor, amount: 0.25), amount: heatValue)
+        for row in 0..<KeyboardMatrix.rows {
+            for col in 0..<KeyboardMatrix.cols {
+                let n = noise(x: Double(col) * 0.37, y: Double(row) * 0.8 - time * (1.5 + configuration.speed * 3))
+                let height = 1.0 - Double(row) / Double(KeyboardMatrix.rows - 1)
+                let heatValue = max(0, min(1, n * 0.75 + height * 0.55))
+                let color: RGBColor
+                if configuration.rainbow {
+                    color = RGBColor.hsv(h: 20 + heatValue * 40, s: 1, v: heatValue)
+                } else {
+                    let ember = RGBColor(r: 255, g: UInt8(40 + heatValue * 140), b: UInt8(heatValue * 20))
+                    color = configuration.baseColor.scaled(by: 0.2).mixed(with: ember.mixed(with: configuration.accentColor, amount: 0.25), amount: heatValue)
+                }
+                matrix[row, col] = color
             }
-            matrix[key.row, key.col] = color
         }
         return matrix
     }
@@ -266,18 +305,20 @@ public final class PatternEngine: @unchecked Sendable {
     private func renderPlasma(at time: TimeInterval) -> KeyboardMatrix {
         var matrix = KeyboardMatrix()
         let t = time * (0.6 + configuration.speed * 1.8)
-        for key in USQWERTYLayout.keys {
-            let x = Double(key.col)
-            let y = Double(key.row)
-            let v = sin(x * 0.35 + t) + sin(y * 0.7 - t * 0.8) + sin((x + y) * 0.25 + t * 0.5)
-            let n = (v + 3) / 6
-            let color: RGBColor
-            if configuration.rainbow {
-                color = RGBColor.hsv(h: n * 360, s: 0.85, v: 0.35 + n * 0.65)
-            } else {
-                color = configuration.baseColor.mixed(with: configuration.accentColor, amount: n)
+        for row in 0..<KeyboardMatrix.rows {
+            for col in 0..<KeyboardMatrix.cols {
+                let x = Double(col)
+                let y = Double(row)
+                let v = sin(x * 0.35 + t) + sin(y * 0.7 - t * 0.8) + sin((x + y) * 0.25 + t * 0.5)
+                let n = (v + 3) / 6
+                let color: RGBColor
+                if configuration.rainbow {
+                    color = RGBColor.hsv(h: n * 360, s: 0.85, v: 0.35 + n * 0.65)
+                } else {
+                    color = configuration.baseColor.mixed(with: configuration.accentColor, amount: n)
+                }
+                matrix[row, col] = color
             }
-            matrix[key.row, key.col] = color
         }
         return matrix
     }
@@ -285,34 +326,38 @@ public final class PatternEngine: @unchecked Sendable {
     private func renderCyberpunk(at time: TimeInterval) -> KeyboardMatrix {
         var matrix = KeyboardMatrix()
         let pulse = 0.45 + 0.55 * (0.5 + 0.5 * sin(time * (2 + configuration.speed * 6)))
-        for key in USQWERTYLayout.keys {
-            let band = (key.col + Int(time * (4 + configuration.speed * 10))) % 6
-            let neon = band < 2 ? configuration.accentColor : configuration.baseColor
-            let color = configuration.rainbow
-                ? RGBColor.hsv(h: Double(key.col * 14) + time * 50, s: 1, v: pulse)
-                : neon.scaled(by: pulse)
-            matrix[key.row, key.col] = color
+        for row in 0..<KeyboardMatrix.rows {
+            for col in 0..<KeyboardMatrix.cols {
+                let band = (col + Int(time * (4 + configuration.speed * 10))) % 6
+                let neon = band < 2 ? configuration.accentColor : configuration.baseColor
+                let color = configuration.rainbow
+                    ? RGBColor.hsv(h: Double(col * 14) + time * 50, s: 1, v: pulse)
+                    : neon.scaled(by: pulse)
+                matrix[row, col] = color
+            }
         }
         return matrix
     }
 
     private func renderRadar(at time: TimeInterval) -> KeyboardMatrix {
         var matrix = KeyboardMatrix()
-        matrix.fillPhysicalKeys(configuration.baseColor.scaled(by: 0.12))
+        matrix.fill(configuration.baseColor.scaled(by: 0.12))
         let angle = time * (0.8 + configuration.speed * 2.4)
         let cx = Double(KeyboardMatrix.cols - 1) / 2
         let cy = Double(KeyboardMatrix.rows - 1) / 2
-        for key in USQWERTYLayout.keys {
-            let dx = Double(key.col) - cx
-            let dy = (Double(key.row) - cy) * 1.8
-            var theta = atan2(dy, dx)
-            if theta < 0 { theta += Double.pi * 2 }
-            var delta = abs(theta - angle.truncatingRemainder(dividingBy: Double.pi * 2))
-            delta = min(delta, Double.pi * 2 - delta)
-            if delta < 0.35 {
-                let intensity = 1.0 - delta / 0.35
-                let color = accent(for: key.frameIndex, time: time, fallback: configuration.accentColor).scaled(by: intensity)
-                matrix[key.row, key.col] = color
+        for row in 0..<KeyboardMatrix.rows {
+            for col in 0..<KeyboardMatrix.cols {
+                let dx = Double(col) - cx
+                let dy = (Double(row) - cy) * 1.8
+                var theta = atan2(dy, dx)
+                if theta < 0 { theta += Double.pi * 2 }
+                var delta = abs(theta - angle.truncatingRemainder(dividingBy: Double.pi * 2))
+                delta = min(delta, Double.pi * 2 - delta)
+                if delta < 0.35 {
+                    let intensity = 1.0 - delta / 0.35
+                    let color = accent(for: row * 22 + col, time: time, fallback: configuration.accentColor).scaled(by: intensity)
+                    matrix[row, col] = color
+                }
             }
         }
         return matrix
@@ -320,7 +365,7 @@ public final class PatternEngine: @unchecked Sendable {
 
     private func renderRaindrops(at time: TimeInterval) -> KeyboardMatrix {
         var matrix = KeyboardMatrix()
-        matrix.fillPhysicalKeys(configuration.baseColor.scaled(by: 0.16))
+        matrix.fill(configuration.baseColor.scaled(by: 0.16))
         if time - lastAmbientSpawn > max(0.12, 0.45 - configuration.speed * 0.3) {
             lastAmbientSpawn = time
             drops.append((
@@ -336,13 +381,15 @@ public final class PatternEngine: @unchecked Sendable {
             let age = time - drop.born
             let radius = age * (4 + configuration.speed * 8)
             let fade = max(0, 1 - age / 1.4)
-            for key in USQWERTYLayout.keys {
-                let dr = Double(key.row) - drop.row
-                let dc = (Double(key.col) - drop.col) * 0.55
-                let dist = (dr * dr + dc * dc).squareRoot()
-                if abs(dist - radius) < 0.9 {
-                    let color = accent(for: key.frameIndex, time: time, fallback: configuration.accentColor).scaled(by: fade)
-                    matrix[key.row, key.col] = matrix[key.row, key.col].adding(color)
+            for row in 0..<KeyboardMatrix.rows {
+                for col in 0..<KeyboardMatrix.cols {
+                    let dr = Double(row) - drop.row
+                    let dc = (Double(col) - drop.col) * 0.55
+                    let dist = (dr * dr + dc * dc).squareRoot()
+                    if abs(dist - radius) < 0.9 {
+                        let color = accent(for: row * 22 + col, time: time, fallback: configuration.accentColor).scaled(by: fade)
+                        matrix[row, col] = matrix[row, col].adding(color)
+                    }
                 }
             }
         }
@@ -351,17 +398,19 @@ public final class PatternEngine: @unchecked Sendable {
 
     private func renderKnightRider(at time: TimeInterval) -> KeyboardMatrix {
         var matrix = KeyboardMatrix()
-        matrix.fillPhysicalKeys(configuration.baseColor.scaled(by: 0.08))
+        matrix.fill(configuration.baseColor.scaled(by: 0.08))
         let span = Double(KeyboardMatrix.cols - 1)
         let cycle = time * (0.6 + configuration.speed * 1.8)
         let triangle = abs(cycle.truncatingRemainder(dividingBy: 2) - 1)
         let head = triangle * span
-        for key in USQWERTYLayout.keys {
-            let dist = abs(Double(key.col) - head)
-            if dist < 3.2 {
-                let intensity = 1.0 - dist / 3.2
-                let color = accent(for: key.col, time: time, fallback: configuration.accentColor).scaled(by: intensity)
-                matrix[key.row, key.col] = color
+        for row in 0..<KeyboardMatrix.rows {
+            for col in 0..<KeyboardMatrix.cols {
+                let dist = abs(Double(col) - head)
+                if dist < 3.2 {
+                    let intensity = 1.0 - dist / 3.2
+                    let color = accent(for: col, time: time, fallback: configuration.accentColor).scaled(by: intensity)
+                    matrix[row, col] = color
+                }
             }
         }
         return matrix

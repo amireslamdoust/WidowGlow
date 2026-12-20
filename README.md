@@ -9,7 +9,7 @@ The software talks to the keyboard through IOKit USB control requests (`IOUSBDev
 - Hardware effects: Off, Static, Breathing, Spectrum, Wave, Reactive, Starlight
 - Brightness control from 0–100%
 - Per-key 6×22 custom frames
-- Twelve software patterns, including the flagship **Ripple Explosion**
+- Thirteen software patterns, including the flagship **Ripple Explosion** and **Reactive Burst**
 - Live 6×22 keyboard preview
 - Per-key colour editor
 - LED diagnostics: full-board red, green, blue, white, and off, plus single-key isolation
@@ -50,6 +50,7 @@ swift run widowglow-cli brightness 80
 swift run widowglow-cli effect static --color FF0000
 swift run widowglow-cli effect spectrum
 swift run widowglow-cli pattern rippleExplosion --base FF0000 --accent 00FFFF --speed 0.7
+swift run widowglow-cli pattern reactiveBurst --base FF0000 --accent FFFFFF --speed 0.6
 swift run widowglow-cli pattern matrixRain --rainbow --fps 30
 swift run widowglow-cli key W 00FF00
 swift run widowglow-cli diag red
@@ -75,6 +76,7 @@ On a universal build the release binary may also appear under `.build/apple/Prod
 | Pattern | CLI name |
 | --- | --- |
 | Ripple Explosion | `rippleExplosion` |
+| Reactive Burst | `reactiveBurst` |
 | Crosshair Laser | `crosshairLaser` |
 | Firework Sparks | `fireworkSparks` |
 | Key Trail / Afterglow | `keyTrail` |
@@ -109,7 +111,7 @@ The terminal is restored on exit and on `SIGINT` / `SIGTERM`.
 
 ## Input Monitoring
 
-Reactive software patterns such as Ripple Explosion, Crosshair Laser, Firework Sparks, Key Trail, and Typing Heatmap listen for key presses through a macOS event tap.
+Reactive software patterns such as Ripple Explosion, Reactive Burst, Crosshair Laser, Firework Sparks, Key Trail, and Typing Heatmap listen for key presses through a macOS event tap.
 
 Grant **Input Monitoring** to WidowGlow (or Terminal, if you launch the CLI) in:
 
@@ -124,7 +126,7 @@ The menu-bar panel shows:
 - Connection status, Refresh, and Open Window
 - Brightness slider
 - Hardware effects
-- All twelve software patterns
+- All thirteen software patterns
 - Base and accent colour pickers
 - Rainbow toggle, speed slider, and FPS cap
 - Presets persisted in `UserDefaults`

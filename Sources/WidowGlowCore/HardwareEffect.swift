@@ -47,6 +47,7 @@ public enum HardwareEffect: String, CaseIterable, Sendable, Codable {
 
 public enum SoftwarePattern: String, CaseIterable, Sendable, Codable {
     case rippleExplosion
+    case reactiveBurst
     case crosshairLaser
     case fireworkSparks
     case keyTrail
@@ -62,6 +63,7 @@ public enum SoftwarePattern: String, CaseIterable, Sendable, Codable {
     public var displayName: String {
         switch self {
         case .rippleExplosion: return "Ripple Explosion"
+        case .reactiveBurst: return "Reactive Burst"
         case .crosshairLaser: return "Crosshair Laser"
         case .fireworkSparks: return "Firework Sparks"
         case .keyTrail: return "Key Trail / Afterglow"
@@ -78,7 +80,7 @@ public enum SoftwarePattern: String, CaseIterable, Sendable, Codable {
 
     public var isReactive: Bool {
         switch self {
-        case .rippleExplosion, .crosshairLaser, .fireworkSparks, .keyTrail, .typingHeatmap:
+        case .rippleExplosion, .reactiveBurst, .crosshairLaser, .fireworkSparks, .keyTrail, .typingHeatmap:
             return true
         default:
             return false

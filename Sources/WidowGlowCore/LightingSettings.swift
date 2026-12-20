@@ -37,6 +37,12 @@ public struct LightingSettings: Equatable, Sendable, Codable {
             presetName: "Ripple Red"
         ),
         LightingSettings(
+            brightnessPercent: 100,
+            pattern: PatternConfiguration(pattern: .reactiveBurst, baseColor: .red, accentColor: .white, rainbow: false, speed: 0.6, fpsCap: 30),
+            softwarePatternEnabled: true,
+            presetName: "Reactive Burst"
+        ),
+        LightingSettings(
             brightnessPercent: 90,
             pattern: PatternConfiguration(pattern: .matrixRain, baseColor: .black, accentColor: .green, rainbow: false, speed: 0.6, fpsCap: 30),
             softwarePatternEnabled: true,

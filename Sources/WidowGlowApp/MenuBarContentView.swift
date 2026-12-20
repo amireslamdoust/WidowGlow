@@ -20,7 +20,12 @@ struct MenuBarContentView: View {
 
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 10) {
-                    KeyboardPreviewView(matrix: model.preview)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Live Keyboard Preview")
+                            .font(.headline)
+                        KeyboardPreviewView(matrix: model.preview)
+                    }
+                    .glowCard()
                     if tab == 0 {
                         lightingPanel
                     } else if tab == 1 {
@@ -76,49 +81,61 @@ struct MenuBarContentView: View {
     }
 
     private var lightingPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Brightness")
-                Slider(
-                    value: Binding(
-                        get: { Double(model.settings.brightnessPercent) },
-                        set: { model.settings.brightnessPercent = Int($0.rounded()) }
-                    ),
-                    in: 0...100,
-                    step: 1
-                ) { editing in
-                    if !editing { model.persistAndApply() }
-                }
-                Text("\(model.settings.brightnessPercent)%")
-                    .monospacedDigit()
-                    .frame(width: 40, alignment: .trailing)
-            }
-
-            ColorPicker("Static colour", selection: model.staticColorBinding, supportsOpacity: false)
-
-            Text("Hardware effects")
-                .font(.headline)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 6)], spacing: 6) {
-                ForEach(HardwareEffect.allCases.filter { $0 != .custom }, id: \.self) { effect in
-                    Button(effect.displayName) {
-                        model.setHardwareEffect(effect)
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Brightness & Colour")
+                    .font(.headline)
+                HStack {
+                    Text("Brightness")
+                    Slider(
+                        value: Binding(
+                            get: { Double(model.settings.brightnessPercent) },
+                            set: { model.settings.brightnessPercent = Int($0.rounded()) }
+                        ),
+                        in: 0...100,
+                        step: 1
+                    ) { editing in
+                        if !editing { model.persistAndApply() }
                     }
-                    .buttonStyle(.bordered)
-                    .frame(maxWidth: .infinity)
+                    Text("\(model.settings.brightnessPercent)%")
+                        .monospacedDigit()
+                        .frame(width: 40, alignment: .trailing)
                 }
+                ColorPicker("Static colour", selection: model.staticColorBinding, supportsOpacity: false)
             }
+            .glowCard()
 
-            Text("Presets")
-                .font(.headline)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 6)], spacing: 6) {
-                ForEach(LightingSettings.presets, id: \.presetName) { preset in
-                    Button(preset.presetName) {
-                        model.applyPreset(preset)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Hardware effects")
+                    .font(.headline)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 6)], spacing: 6) {
+                    ForEach(HardwareEffect.allCases.filter { $0 != .custom }, id: \.self) { effect in
+                        activeButton(
+                            effect.displayName,
+                            active: !model.settings.softwarePatternEnabled && model.settings.hardwareEffect == effect
+                        ) {
+                            model.setHardwareEffect(effect)
+                        }
                     }
-                    .buttonStyle(.bordered)
-                    .frame(maxWidth: .infinity)
                 }
             }
+            .glowCard()
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Presets")
+                    .font(.headline)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 6)], spacing: 6) {
+                    ForEach(LightingSettings.presets, id: \.presetName) { preset in
+                        activeButton(
+                            preset.presetName,
+                            active: model.settings.presetName == preset.presetName
+                        ) {
+                            model.applyPreset(preset)
+                        }
+                    }
+                }
+            }
+            .glowCard()
         }
     }
 
@@ -133,52 +150,83 @@ struct MenuBarContentView: View {
                 }
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 6)], spacing: 6) {
-                ForEach(SoftwarePattern.allCases, id: \.self) { pattern in
-                    Button(pattern.displayName) {
-                        model.setSoftwarePattern(pattern)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Patterns")
+                    .font(.headline)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 6)], spacing: 6) {
+                    ForEach(SoftwarePattern.allCases, id: \.self) { pattern in
+                        activeButton(
+                            pattern.displayName,
+                            active: model.settings.softwarePatternEnabled && model.settings.pattern.pattern == pattern
+                        ) {
+                            model.setSoftwarePattern(pattern)
+                        }
                     }
-                    .buttonStyle(.bordered)
-                    .frame(maxWidth: .infinity)
                 }
             }
+            .glowCard()
 
-            ColorPicker("Base colour", selection: model.baseColorBinding, supportsOpacity: false)
-            ColorPicker("Accent colour", selection: model.accentColorBinding, supportsOpacity: false)
-            Toggle("Rainbow", isOn: Binding(
-                get: { model.settings.pattern.rainbow },
-                set: { model.settings.pattern.rainbow = $0; model.persistAndApply() }
-            ))
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Pattern controls")
+                    .font(.headline)
+                ColorPicker("Base colour", selection: model.baseColorBinding, supportsOpacity: false)
+                ColorPicker("Accent colour", selection: model.accentColorBinding, supportsOpacity: false)
+                Toggle("Rainbow", isOn: Binding(
+                    get: { model.settings.pattern.rainbow },
+                    set: { model.settings.pattern.rainbow = $0; model.persistAndApply() }
+                ))
 
-            HStack {
-                Text("Speed")
-                Slider(
-                    value: Binding(
-                        get: { model.settings.pattern.speed },
-                        set: { model.settings.pattern.speed = $0 }
-                    ),
-                    in: 0.05...1
-                ) { editing in
-                    if !editing { model.persistAndApply() }
+                HStack {
+                    Text("Speed")
+                    Slider(
+                        value: Binding(
+                            get: { model.settings.pattern.speed },
+                            set: { model.settings.pattern.speed = $0 }
+                        ),
+                        in: 0.05...1
+                    ) { editing in
+                        if !editing { model.persistAndApply() }
+                    }
+                }
+
+                HStack {
+                    Text("FPS cap")
+                    Slider(
+                        value: Binding(
+                            get: { Double(model.settings.pattern.fpsCap) },
+                            set: { model.settings.pattern.fpsCap = Int($0.rounded()) }
+                        ),
+                        in: 8...60,
+                        step: 1
+                    ) { editing in
+                        if !editing { model.persistAndApply() }
+                    }
+                    Text("\(model.settings.pattern.fpsCap)")
+                        .monospacedDigit()
+                        .frame(width: 28, alignment: .trailing)
                 }
             }
-
-            HStack {
-                Text("FPS cap")
-                Slider(
-                    value: Binding(
-                        get: { Double(model.settings.pattern.fpsCap) },
-                        set: { model.settings.pattern.fpsCap = Int($0.rounded()) }
-                    ),
-                    in: 8...60,
-                    step: 1
-                ) { editing in
-                    if !editing { model.persistAndApply() }
-                }
-                Text("\(model.settings.pattern.fpsCap)")
-                    .monospacedDigit()
-                    .frame(width: 28, alignment: .trailing)
-            }
+            .glowCard()
         }
+    }
+
+    @ViewBuilder
+    private func activeButton(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        if active {
+            Button(title, action: action)
+                .buttonStyle(.borderedProminent)
+                .frame(maxWidth: .infinity)
+        } else {
+            Button(title, action: action)
+                .buttonStyle(.bordered)
+                .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+extension View {
+    func glowCard() -> some View {
+        padding(10)
+            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
     }
 }

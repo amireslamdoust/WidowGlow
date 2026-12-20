@@ -32,6 +32,10 @@ public final class KeyboardController: @unchecked Sendable {
         KeyMonitor.hasListenPermission()
     }
 
+    public var keyListenerActive: Bool {
+        keyMonitor.isRunning
+    }
+
     @discardableResult
     public func refresh() -> Bool {
         do {
@@ -124,6 +128,10 @@ public final class KeyboardController: @unchecked Sendable {
             guard let self, let key = USQWERTYLayout.key(forKeyCode: keyCode) else { return }
             self.engine.registerKeyPress(row: key.row, col: key.col, at: Date().timeIntervalSince1970)
         }
+        if configuration.pattern == .rippleExplosion || configuration.pattern == .reactiveBurst {
+            let origin = USQWERTYLayout.key(named: "Space") ?? USQWERTYLayout.keys[0]
+            engine.registerKeyPress(row: origin.row, col: origin.col, at: Date().timeIntervalSince1970)
+        }
         let interval = 1.0 / Double(configuration.fpsCap)
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: interval)
@@ -132,6 +140,9 @@ public final class KeyboardController: @unchecked Sendable {
         }
         patternTimer = timer
         timer.resume()
+        queue.async { [weak self] in
+            self?.tickPattern()
+        }
     }
 
     public func stopPattern() {

@@ -25,11 +25,7 @@ public enum DiagnosticColor: String, CaseIterable, Sendable {
 public enum LEDDiagnostics {
     public static func fullBoard(_ diagnostic: DiagnosticColor) -> KeyboardMatrix {
         var matrix = KeyboardMatrix()
-        if diagnostic == .off {
-            matrix.fill(.black)
-        } else {
-            matrix.fillPhysicalKeys(diagnostic.color)
-        }
+        matrix.fill(diagnostic.color)
         return matrix
     }
 
@@ -40,7 +36,7 @@ public enum LEDDiagnostics {
     ) -> KeyboardMatrix {
         var matrix = KeyboardMatrix()
         if dimSurroundings {
-            matrix.fillPhysicalKeys(RGBColor(r: 8, g: 8, b: 8))
+            matrix.fill(RGBColor(r: 8, g: 8, b: 8))
         }
         matrix[key.row, key.col] = color
         return matrix

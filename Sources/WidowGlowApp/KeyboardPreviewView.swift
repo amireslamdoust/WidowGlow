@@ -23,21 +23,25 @@ struct KeyboardPreviewView: View {
             .frame(width: geometry.size.width, alignment: .leading)
         }
         .frame(height: 172)
-        .padding(8)
-        .background(Color.black.opacity(0.85))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .padding(10)
+        .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(Color.white.opacity(0.08), lineWidth: 1)
+        )
     }
 
     @ViewBuilder
     private func cellView(row: Int, col: Int, size: CGFloat) -> some View {
         let key = USQWERTYLayout.key(row: row, col: col)
         let color = matrix[row, col]
-        RoundedRectangle(cornerRadius: 2)
-            .fill(key == nil ? Color.white.opacity(0.04) : Color(color))
+        RoundedRectangle(cornerRadius: 3)
+            .fill(key == nil ? Color.white.opacity(0.05) : Color(color))
+            .shadow(color: key == nil ? .clear : Color(color).opacity(0.55), radius: 2, y: 0)
             .frame(width: size, height: size)
             .overlay(
-                RoundedRectangle(cornerRadius: 2)
-                    .stroke(selected?.row == row && selected?.col == col ? Color.white : Color.clear, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 3)
+                    .stroke(selected?.row == row && selected?.col == col ? Color.white : Color.white.opacity(0.08), lineWidth: 1)
             )
             .overlay {
                 if showsLabels, let key {

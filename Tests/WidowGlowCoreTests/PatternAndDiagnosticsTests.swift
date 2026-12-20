@@ -2,9 +2,11 @@ import XCTest
 @testable import WidowGlowCore
 
 final class PatternAndDiagnosticsTests: XCTestCase {
-    func testTwelveSoftwarePatternsExist() {
-        XCTAssertEqual(SoftwarePattern.allCases.count, 12)
+    func testThirteenSoftwarePatternsExist() {
+        XCTAssertEqual(SoftwarePattern.allCases.count, 13)
         XCTAssertEqual(SoftwarePattern.rippleExplosion.displayName, "Ripple Explosion")
+        XCTAssertEqual(SoftwarePattern.allCases[1], .reactiveBurst)
+        XCTAssertEqual(SoftwarePattern.reactiveBurst.displayName, "Reactive Burst")
     }
 
     func testRippleExplosionStartsOnBaseColourAndReactsToKeyPress() {
@@ -19,24 +21,49 @@ final class PatternAndDiagnosticsTests: XCTestCase {
             )
         )
         let idle = engine.render(at: 10)
+        XCTAssertEqual(idle[0, 1], .red)
+        XCTAssertEqual(idle[2, 3], .red)
         XCTAssertEqual(idle[0, 0], .red)
-        XCTAssertEqual(idle[2, 2], .red)
 
-        engine.registerKeyPress(row: 2, col: 2, at: 10)
+        engine.registerKeyPress(row: 2, col: 3, at: 10)
         let later = engine.render(at: 10.02)
-        XCTAssertNotEqual(later[2, 2], idle[2, 2])
+        XCTAssertNotEqual(later[2, 3], idle[2, 3])
         let changed = USQWERTYLayout.keys.contains { later[$0.row, $0.col] != .red }
         XCTAssertTrue(changed)
+    }
+
+    func testReactiveBurstKeepsBaseColourAndBloomsAroundKeyPress() {
+        let engine = PatternEngine(
+            configuration: PatternConfiguration(
+                pattern: .reactiveBurst,
+                baseColor: .red,
+                accentColor: .white,
+                rainbow: false,
+                speed: 0.6,
+                fpsCap: 30
+            )
+        )
+        let idle = engine.render(at: 4)
+        XCTAssertEqual(idle[0, 1], .red)
+        XCTAssertEqual(idle[5, 7], .red)
+        XCTAssertTrue(idle.cells.allSatisfy { $0 == .red })
+
+        engine.registerKeyPress(row: 3, col: 4, at: 4)
+        let burst = engine.render(at: 4.05)
+        XCTAssertNotEqual(burst[3, 4], .red)
+        XCTAssertNotEqual(burst[3, 5], .red)
+        XCTAssertEqual(burst[0, 1], .red)
+        XCTAssertTrue(burst.cells.allSatisfy { $0 != .black })
     }
 
     func testOverlappingRipplesAffectDistantKeys() {
         let engine = PatternEngine(
             configuration: PatternConfiguration(pattern: .rippleExplosion, baseColor: .red, accentColor: .white, speed: 1)
         )
-        engine.registerKeyPress(row: 0, col: 0, at: 1.0)
+        engine.registerKeyPress(row: 0, col: 1, at: 1.0)
         engine.registerKeyPress(row: 5, col: 20, at: 1.0)
         let frame = engine.render(at: 1.02)
-        XCTAssertNotEqual(frame[0, 0], .red)
+        XCTAssertNotEqual(frame[0, 1], .red)
         XCTAssertNotEqual(frame[5, 20], .red)
     }
 
@@ -54,23 +81,25 @@ final class PatternAndDiagnosticsTests: XCTestCase {
     func testFullBoardDiagnosticsUsePurePrimaries() {
         XCTAssertEqual(LEDDiagnostics.fullBoard(.red)[2, 2], .red)
         XCTAssertEqual(LEDDiagnostics.fullBoard(.green)[3, 1], .green)
-        XCTAssertEqual(LEDDiagnostics.fullBoard(.blue)[5, 6], .blue)
-        XCTAssertEqual(LEDDiagnostics.fullBoard(.white)[0, 0], .white)
+        XCTAssertEqual(LEDDiagnostics.fullBoard(.blue)[5, 7], .blue)
+        XCTAssertEqual(LEDDiagnostics.fullBoard(.white)[0, 1], .white)
         XCTAssertEqual(LEDDiagnostics.fullBoard(.off)[0, 0], .black)
-        XCTAssertEqual(LEDDiagnostics.fullBoard(.red)[0, 1], .black)
+        XCTAssertEqual(LEDDiagnostics.fullBoard(.red)[0, 0], .red)
+        XCTAssertEqual(LEDDiagnostics.fullBoard(.red)[0, 1], .red)
+        XCTAssertEqual(LEDDiagnostics.fullBoard(.red)[4, 1], .red)
     }
 
     func testSingleKeyIsolationTurnsOtherKeysOff() throws {
         let matrix = try LEDDiagnostics.isolate(named: "W", diagnostic: .green, dimSurroundings: false)
-        XCTAssertEqual(matrix[2, 2], .green)
-        XCTAssertEqual(matrix[2, 1], .black)
-        XCTAssertEqual(matrix[3, 1], .black)
+        XCTAssertEqual(matrix[2, 3], .green)
+        XCTAssertEqual(matrix[2, 2], .black)
+        XCTAssertEqual(matrix[3, 2], .black)
     }
 
     func testSingleKeyIsolationCanDimSurroundings() throws {
         let matrix = try LEDDiagnostics.isolate(named: "A", diagnostic: .blue, dimSurroundings: true)
-        XCTAssertEqual(matrix[3, 1], .blue)
-        XCTAssertEqual(matrix[3, 2], RGBColor(r: 8, g: 8, b: 8))
+        XCTAssertEqual(matrix[3, 2], .blue)
+        XCTAssertEqual(matrix[3, 3], RGBColor(r: 8, g: 8, b: 8))
     }
 
     func testControllerSendsSixRowsThenApplyFrame() throws {
