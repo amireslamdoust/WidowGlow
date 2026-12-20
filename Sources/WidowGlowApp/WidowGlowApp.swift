@@ -15,7 +15,7 @@ struct WidowGlowApp: App {
 
         Window("WidowGlow", id: "main") {
             MenuBarContentView(model: model, isPopover: false)
-                .frame(minWidth: 640, minHeight: 520)
+                .frame(minWidth: 560, minHeight: 620)
         }
         .defaultSize(width: 720, height: 640)
 

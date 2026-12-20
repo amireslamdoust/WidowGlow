@@ -53,7 +53,7 @@ public final class KeyboardController: @unchecked Sendable {
             if let value = try? readBrightness() {
                 brightness = Int((Double(value) / 255.0 * 100.0).rounded())
             }
-            return "Connected: Razer BlackWidow V3 (1532:024E), brightness \(brightness)%\n\(USBDeviceProbe.probe().summary)"
+            return "Connected: Razer BlackWidow V3 (1532:024E), brightness \(brightness)%"
         }
         let probe = USBDeviceProbe.probe().summary
         if let lastError {

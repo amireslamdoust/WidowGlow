@@ -37,7 +37,8 @@ struct MenuBarContentView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxHeight: isPopover ? 580 : .infinity)
+            .frame(height: isPopover ? 500 : nil)
+            .frame(maxHeight: isPopover ? 500 : .infinity)
 
             HStack {
                 Button("Per-Key Editor") { openWindow(id: "per-key") }
@@ -47,7 +48,12 @@ struct MenuBarContentView: View {
         }
         .padding(14)
         .frame(width: isPopover ? 560 : nil)
-        .frame(minWidth: isPopover ? 560 : 640, maxWidth: isPopover ? 560 : .infinity)
+        .frame(
+            minWidth: 560,
+            maxWidth: isPopover ? 560 : .infinity,
+            minHeight: isPopover ? nil : 620,
+            maxHeight: isPopover ? nil : .infinity
+        )
         .clipped()
     }
 
@@ -59,7 +65,7 @@ struct MenuBarContentView: View {
                 .padding(.top, 4)
             Text(model.statusText)
                 .font(.caption)
-                .lineLimit(3)
+                .lineLimit(model.connected ? 1 : 8)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Button("Refresh") { model.refreshConnection() }
