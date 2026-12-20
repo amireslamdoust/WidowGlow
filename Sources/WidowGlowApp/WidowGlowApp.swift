@@ -9,14 +9,20 @@ struct WidowGlowApp: App {
 
     var body: some Scene {
         MenuBarExtra("WidowGlow", systemImage: "keyboard.fill") {
-            MenuBarContentView(model: model)
+            MenuBarContentView(model: model, isPopover: true)
         }
         .menuBarExtraStyle(.window)
+
+        Window("WidowGlow", id: "main") {
+            MenuBarContentView(model: model, isPopover: false)
+                .frame(minWidth: 640, minHeight: 520)
+        }
+        .defaultSize(width: 720, height: 640)
 
         Window("Per-Key Editor", id: "per-key") {
             PerKeyEditorWindow(model: model)
         }
-        .defaultSize(width: 700, height: 340)
+        .defaultSize(width: 760, height: 380)
     }
 }
 

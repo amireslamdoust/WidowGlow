@@ -14,7 +14,7 @@ public final class KeyboardController: @unchecked Sendable {
     private var patternRunning = false
 
     public init(
-        transport: HIDTransport = IOKitHIDTransport(),
+        transport: HIDTransport = USBDeviceTransport(),
         engine: PatternEngine = PatternEngine(),
         keyMonitor: KeyMonitor = KeyMonitor()
     ) {
@@ -53,9 +53,17 @@ public final class KeyboardController: @unchecked Sendable {
             if let value = try? readBrightness() {
                 brightness = Int((Double(value) / 255.0 * 100.0).rounded())
             }
-            return "Connected: Razer BlackWidow V3 (1532:024E), brightness \(brightness)%"
+            return "Connected: Razer BlackWidow V3 (1532:024E), brightness \(brightness)%\n\(USBDeviceProbe.probe().summary)"
         }
-        return lastError ?? "Razer BlackWidow V3 not connected"
+        let probe = USBDeviceProbe.probe().summary
+        if let lastError {
+            return "\(lastError)\n\(probe)"
+        }
+        return "Razer BlackWidow V3 not connected\n\(probe)"
+    }
+
+    public func probeSummary() -> String {
+        USBDeviceProbe.probe().summary
     }
 
     public func setBrightness(percent: Int) throws {

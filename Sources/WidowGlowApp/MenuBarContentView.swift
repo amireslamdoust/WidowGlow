@@ -5,21 +5,12 @@ import WidowGlowCore
 struct MenuBarContentView: View {
     @ObservedObject var model: AppModel
     @Environment(\.openWindow) private var openWindow
+    var isPopover: Bool = true
     @State private var tab = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Circle()
-                    .fill(model.connected ? Color.green : Color.orange)
-                    .frame(width: 8, height: 8)
-                Text(model.statusText)
-                    .font(.caption)
-                    .lineLimit(2)
-                Spacer()
-                Button("Refresh") { model.refreshConnection() }
-            }
-
+            header
             Picker("Panel", selection: $tab) {
                 Text("Lighting").tag(0)
                 Text("Patterns").tag(1)
@@ -27,21 +18,26 @@ struct MenuBarContentView: View {
             }
             .pickerStyle(.segmented)
 
-            KeyboardPreviewView(matrix: model.preview, compact: true)
-
-            if tab == 0 {
-                lightingPanel
-            } else if tab == 1 {
-                patternsPanel
-            } else {
-                DiagnosticsPanel(model: model)
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 10) {
+                    KeyboardPreviewView(matrix: model.preview)
+                    if tab == 0 {
+                        lightingPanel
+                    } else if tab == 1 {
+                        patternsPanel
+                    } else {
+                        DiagnosticsPanel(model: model)
+                    }
+                    if !model.lastMessage.isEmpty {
+                        Text(model.lastMessage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-
-            if !model.lastMessage.isEmpty {
-                Text(model.lastMessage)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            .frame(maxHeight: isPopover ? 580 : .infinity)
 
             HStack {
                 Button("Per-Key Editor") { openWindow(id: "per-key") }
@@ -49,8 +45,28 @@ struct MenuBarContentView: View {
                 Button("Quit") { NSApplication.shared.terminate(nil) }
             }
         }
-        .padding(12)
-        .frame(width: 460)
+        .padding(14)
+        .frame(width: isPopover ? 560 : nil)
+        .frame(minWidth: isPopover ? 560 : 640, maxWidth: isPopover ? 560 : .infinity)
+        .clipped()
+    }
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Circle()
+                .fill(model.connected ? Color.green : Color.orange)
+                .frame(width: 8, height: 8)
+                .padding(.top, 4)
+            Text(model.statusText)
+                .font(.caption)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Refresh") { model.refreshConnection() }
+            if isPopover {
+                Button("Open Window") { openWindow(id: "main") }
+            }
+        }
     }
 
     private var lightingPanel: some View {
@@ -82,17 +98,19 @@ struct MenuBarContentView: View {
                         model.setHardwareEffect(effect)
                     }
                     .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity)
                 }
             }
 
             Text("Presets")
                 .font(.headline)
-            HStack {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 6)], spacing: 6) {
                 ForEach(LightingSettings.presets, id: \.presetName) { preset in
                     Button(preset.presetName) {
                         model.applyPreset(preset)
                     }
                     .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity)
                 }
             }
         }
@@ -100,20 +118,22 @@ struct MenuBarContentView: View {
 
     private var patternsPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !model.inputMonitoringGranted {
-                HStack {
-                    Text("Input Monitoring is off. Reactive patterns still animate, but key presses will not trigger lighting until permission is granted.")
+            if !model.inputMonitoringGranted && model.settings.pattern.pattern.isReactive {
+                HStack(alignment: .top) {
+                    Text("Tip: grant Input Monitoring to trigger reactive lighting from live key presses. Patterns and hardware controls still work without it.")
                         .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
                     Button("Grant") { model.requestInputMonitoring() }
                 }
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 6)], spacing: 6) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 6)], spacing: 6) {
                 ForEach(SoftwarePattern.allCases, id: \.self) { pattern in
                     Button(pattern.displayName) {
                         model.setSoftwarePattern(pattern)
                     }
                     .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity)
                 }
             }
 

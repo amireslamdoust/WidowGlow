@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import WidowGlowCore
 
@@ -10,6 +11,7 @@ final class WidowGlowTUI {
     private var running = true
     private var preview = KeyboardMatrix()
     private var message = "Arrows move, Enter applies, Q quits."
+    private var lastPreviewTick = Date.timeIntervalSinceReferenceDate
 
     init(controller: KeyboardController) {
         self.controller = controller
@@ -22,44 +24,69 @@ final class WidowGlowTUI {
             return
         }
 
-        signal(SIGINT) { _ in
-            TUISignal.restoreAndExit()
-        }
         TUISignal.terminal = terminal
+        signal(SIGINT, tuiSignalHandler)
+        signal(SIGTERM, tuiSignalHandler)
 
         terminal.enter()
-        defer { terminal.restore() }
+        defer {
+            controller.stopPattern()
+            terminal.restore()
+        }
 
         _ = controller.refresh()
-        applyCurrent()
+        applyCurrent(showErrors: false)
+        startLocalPreviewIfNeeded()
 
         while running {
-            preview = controller.lastFrame.cells.contains(where: { $0 != .black }) || settings.softwarePatternEnabled
-                ? (settings.softwarePatternEnabled ? controller.renderPreview() : controller.lastFrame)
-                : controller.lastFrame
-            if settings.softwarePatternEnabled {
-                preview = controller.lastFrame
-            }
+            updatePreview()
             draw()
             if let byte = terminal.readByte() {
                 handle(byte)
             }
         }
-        controller.stopPattern()
     }
 
-    private func applyCurrent() {
+    private func startLocalPreviewIfNeeded() {
+        if settings.softwarePatternEnabled {
+            controller.startPattern(settings.pattern)
+        }
+    }
+
+    private func updatePreview() {
+        if settings.softwarePatternEnabled {
+            preview = controller.lastFrame.cells.contains(where: { $0 != .black })
+                ? controller.lastFrame
+                : controller.renderPreview()
+        } else if controller.lastFrame.cells.contains(where: { $0 != .black }) {
+            preview = controller.lastFrame
+        } else {
+            preview = controller.renderPreview()
+        }
+    }
+
+    private func applyCurrent(showErrors: Bool = true) {
         do {
-            try controller.setBrightness(percent: settings.brightnessPercent)
-            if settings.softwarePatternEnabled {
+            if controller.isConnected || controller.refresh() {
+                try controller.setBrightness(percent: settings.brightnessPercent)
+                if settings.softwarePatternEnabled {
+                    controller.startPattern(settings.pattern)
+                } else {
+                    controller.stopPattern()
+                    try controller.applyHardwareEffect(settings.hardwareEffect, color: settings.staticColor)
+                }
+            } else if settings.softwarePatternEnabled {
                 controller.startPattern(settings.pattern)
-            } else {
-                controller.stopPattern()
-                try controller.applyHardwareEffect(settings.hardwareEffect, color: settings.staticColor)
             }
             SettingsStore.shared.save(settings)
+            if !controller.isConnected {
+                message = "Disconnected (press r to retry)"
+            }
         } catch {
-            message = error.localizedDescription
+            if settings.softwarePatternEnabled {
+                controller.startPattern(settings.pattern)
+            }
+            message = showErrors ? error.localizedDescription : "Disconnected (press r to retry)"
         }
     }
 
@@ -72,10 +99,13 @@ final class WidowGlowTUI {
             selection = 0
         case UInt8(ascii: "1"):
             tab = 0
+            selection = 0
         case UInt8(ascii: "2"):
             tab = 1
+            selection = 0
         case UInt8(ascii: "3"):
             tab = 2
+            selection = 0
         case 0x1B:
             handleEscape()
         case UInt8(ascii: "\r"), UInt8(ascii: "\n"), UInt8(ascii: " "):
@@ -86,7 +116,9 @@ final class WidowGlowTUI {
         case UInt8(ascii: "]"):
             settings.brightnessPercent = min(100, settings.brightnessPercent + 5)
             applyCurrent()
-        case UInt8(ascii: "r"), UInt8(ascii: "R"):
+        case UInt8(ascii: "r"):
+            retryConnection()
+        case UInt8(ascii: "R"):
             settings.pattern.rainbow.toggle()
             applyCurrent()
         case UInt8(ascii: "-"):
@@ -100,9 +132,21 @@ final class WidowGlowTUI {
         }
     }
 
+    private func retryConnection() {
+        if controller.refresh() {
+            applyCurrent()
+            message = "Connected to Razer BlackWidow V3"
+        } else {
+            message = "Disconnected (press r to retry)"
+        }
+    }
+
     private func handleEscape() {
-        guard let first = terminal.readByte() else { return }
-        if first == UInt8(ascii: "[") {
+        guard let first = terminal.readByte() else {
+            running = false
+            return
+        }
+        if first == UInt8(ascii: "[") || first == UInt8(ascii: "O") {
             guard let code = terminal.readByte() else { return }
             switch code {
             case UInt8(ascii: "A"):
@@ -138,12 +182,19 @@ final class WidowGlowTUI {
             settings.hardwareEffect = effects[selection]
             settings.softwarePatternEnabled = false
             applyCurrent()
-            message = "Hardware effect: \(settings.hardwareEffect.displayName)"
+            if controller.isConnected {
+                message = "Hardware effect: \(settings.hardwareEffect.displayName)"
+            }
         case 1:
             settings.pattern.pattern = SoftwarePattern.allCases[selection]
             settings.softwarePatternEnabled = true
             applyCurrent()
-            message = "Pattern: \(settings.pattern.pattern.displayName)"
+            if controller.isConnected {
+                message = "Pattern: \(settings.pattern.pattern.displayName)"
+            }
+            if settings.pattern.pattern.isReactive && !controller.inputMonitoringGranted {
+                message += "  Tip: grant Input Monitoring for live key reactions."
+            }
         default:
             let diagnostics: [DiagnosticColor] = [.red, .green, .blue, .white, .off]
             let diagnostic = diagnostics[selection]
@@ -151,21 +202,28 @@ final class WidowGlowTUI {
                 settings.softwarePatternEnabled = false
                 controller.stopPattern()
                 try controller.runDiagnostic(diagnostic)
+                preview = controller.lastFrame
                 message = "Diagnostic: \(diagnostic.displayName)"
             } catch {
-                message = error.localizedDescription
+                preview = LEDDiagnostics.fullBoard(diagnostic)
+                message = controller.isConnected ? error.localizedDescription : "Disconnected (press r to retry)"
             }
         }
     }
 
     private func draw() {
+        let size = terminal.terminalSize()
         var out = ANSI.clear
         out += ANSI.fg(0, 220, 255) + "WidowGlow TUI" + ANSI.reset
         out += "  BlackWidow V3  "
-        out += controller.isConnected ? ANSI.fg(80, 220, 120) + "connected" : ANSI.fg(240, 160, 40) + "offline"
-        out += ANSI.reset + "\n"
+        if controller.isConnected {
+            out += ANSI.fg(80, 220, 120) + "connected" + ANSI.reset
+        } else {
+            out += ANSI.fg(240, 160, 40) + "Disconnected (press r to retry)" + ANSI.reset
+        }
+        out += "\n"
         out += tabTitle(0, "Lighting") + "  " + tabTitle(1, "Patterns") + "  " + tabTitle(2, "Diagnostics") + "\n\n"
-        out += renderKeyboard(preview)
+        out += renderKeyboard(preview, columns: size.cols)
         out += "\nBrightness \(settings.brightnessPercent)%   Speed \(String(format: "%.2f", settings.pattern.speed))   Rainbow \(settings.pattern.rainbow ? "on" : "off")\n"
         out += "Base \(settings.pattern.baseColor.hexString)  Accent \(settings.pattern.accentColor.hexString)\n\n"
 
@@ -187,8 +245,8 @@ final class WidowGlowTUI {
             out += "\nSingle-key isolation: widowglow-cli diag key W red\n"
         }
 
-        out += "\n" + message + "\n"
-        out += "Tab/←→ panels  ↑↓ select  Enter apply  [ ] brightness  -/= speed  R rainbow  Q quit\n"
+        out += "\n" + clip(message, width: size.cols) + "\n"
+        out += clip("Tab/arrows panels  Enter apply  [ ] brightness  -/= speed  r retry  R rainbow  Q quit", width: size.cols) + "\n"
         fputs(out, stdout)
         fflush(stdout)
     }
@@ -204,21 +262,32 @@ final class WidowGlowTUI {
         selected ? ANSI.fg(0, 0, 0) + ANSI.bg(0, 220, 255) + "> \(title)" + ANSI.reset + "\n" : "  \(title)\n"
     }
 
-    private func renderKeyboard(_ matrix: KeyboardMatrix) -> String {
+    private func renderKeyboard(_ matrix: KeyboardMatrix, columns: Int) -> String {
+        let cellWidth = columns >= 46 ? 2 : 1
         var lines: [String] = []
         for row in 0..<KeyboardMatrix.rows {
             var line = ""
+            var used = 0
             for col in 0..<KeyboardMatrix.cols {
+                if used + cellWidth > columns {
+                    break
+                }
                 if USQWERTYLayout.key(row: row, col: col) == nil {
-                    line += "  "
+                    line += String(repeating: " ", count: cellWidth)
                 } else {
                     let color = matrix[row, col]
-                    line += ANSI.bg(color.r, color.g, color.b) + "  " + ANSI.reset
+                    line += ANSI.bg(color.r, color.g, color.b) + String(repeating: " ", count: cellWidth) + ANSI.reset
                 }
+                used += cellWidth
             }
             lines.append(line)
         }
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    private func clip(_ text: String, width: Int) -> String {
+        if text.count <= width { return text }
+        return String(text.prefix(max(0, width)))
     }
 }
 
@@ -229,4 +298,8 @@ enum TUISignal {
         terminal?.restore()
         exit(0)
     }
+}
+
+private func tuiSignalHandler(_ signal: Int32) {
+    TUISignal.restoreAndExit()
 }

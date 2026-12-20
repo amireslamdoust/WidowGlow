@@ -11,7 +11,7 @@ struct CLI {
         }
 
         if args.isEmpty {
-            if isatty(STDIN_FILENO) == 1 {
+            if isatty(STDIN_FILENO) != 0 && isatty(STDOUT_FILENO) != 0 {
                 WidowGlowTUI(controller: controller).run()
             } else {
                 print(helpText)
@@ -34,6 +34,9 @@ struct CLI {
         case "status":
             _ = controller.refresh()
             print(controller.statusSummary())
+            if controller.isConnected {
+                print(controller.probeSummary())
+            }
             print("Input Monitoring: \(controller.inputMonitoringGranted ? "granted" : "not granted")")
         case "brightness":
             guard args.count >= 2, let value = Int(args[1]) else {
@@ -97,6 +100,12 @@ struct CLI {
         guard let first = args.first else {
             throw WidowGlowError.invalidArgument("Usage: widowglow-cli diag <red|green|blue|white|off|key>")
         }
+        if first == "probe" {
+            _ = controller.refresh()
+            print(controller.probeSummary())
+            print(controller.isConnected ? "Connection: open" : "Connection: not open")
+            return
+        }
         if first == "key" {
             guard args.count >= 2 else {
                 throw WidowGlowError.invalidArgument("Usage: widowglow-cli diag key <name> [red|green|blue|white]")
@@ -157,6 +166,7 @@ struct CLI {
           widowglow-cli pattern <name> [--base RRGGBB] [--accent RRGGBB] [--rainbow] [--speed 0-1] [--fps N]
           widowglow-cli key <name> <RRGGBB> [--exclusive]
           widowglow-cli diag red|green|blue|white|off
+          widowglow-cli diag probe
           widowglow-cli diag key <name> [red|green|blue|white] [--dim]
 
         Hardware effects: off, static, breathing, spectrum, wave, reactive, starlight

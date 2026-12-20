@@ -13,7 +13,16 @@ let package = Package(
     ],
     targets: [
         .target(
+            name: "CRazerUSB",
+            publicHeadersPath: "include",
+            linkerSettings: [
+                .linkedFramework("IOKit"),
+                .linkedFramework("CoreFoundation")
+            ]
+        ),
+        .target(
             name: "WidowGlowCore",
+            dependencies: ["CRazerUSB"],
             linkerSettings: [
                 .linkedFramework("IOKit"),
                 .linkedFramework("CoreGraphics"),

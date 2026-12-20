@@ -102,9 +102,9 @@ public enum WidowGlowError: Error, Equatable, LocalizedError {
         case .deviceNotFound:
             return "Razer BlackWidow V3 (1532:024E) was not found."
         case .deviceOpenFailed(let code):
-            return "Unable to open the keyboard HID interface (\(code))."
+            return String(format: "Unable to open the keyboard USB device (IOReturn 0x%08X).", UInt32(bitPattern: code))
         case .reportFailed(let code):
-            return "HID feature report failed (\(code))."
+            return String(format: "USB control request failed (IOReturn 0x%08X).", UInt32(bitPattern: code))
         case .invalidColor(let value):
             return "Invalid colour '\(value)'. Use RRGGBB or #RRGGBB."
         case .invalidKey(let value):
