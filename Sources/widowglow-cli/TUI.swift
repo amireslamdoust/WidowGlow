@@ -33,11 +33,11 @@ final class WidowGlowTUI {
 
         terminal.enter()
         defer {
-            controller.stopPattern()
+            controller.prepareForQuit()
             terminal.restore()
         }
 
-        _ = controller.refresh()
+        _ = controller.reconnect()
         applyCurrent(showErrors: false)
         if settings.softwarePatternEnabled {
             controller.startPattern(settings.pattern)
@@ -148,7 +148,7 @@ final class WidowGlowTUI {
     }
 
     private func retryConnection() {
-        if controller.refresh() {
+        if controller.reconnect() {
             applyCurrent()
             message = "Connected to BlackWidow V3"
         } else {

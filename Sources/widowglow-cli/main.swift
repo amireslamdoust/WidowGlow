@@ -86,7 +86,16 @@ struct CLI {
         } else {
             print("Input Monitoring not granted")
         }
-        RunLoop.main.run()
+        signal(SIGINT, SIG_IGN)
+        let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
+        interrupt.setEventHandler { [controller] in
+            controller.prepareForQuit()
+            exit(0)
+        }
+        interrupt.resume()
+        withExtendedLifetime(interrupt) {
+            RunLoop.main.run()
+        }
     }
 
     private func runKey(_ args: [String]) throws {

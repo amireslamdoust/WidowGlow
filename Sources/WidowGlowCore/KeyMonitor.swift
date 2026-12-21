@@ -30,6 +30,14 @@ public final class KeyMonitor: @unchecked Sendable {
         CGRequestListenEventAccess()
     }
 
+    public func ensureRunning() {
+        guard let handler else { return }
+        if isRunning, let tap, CGEvent.tapIsEnabled(tap: tap) {
+            return
+        }
+        start(handler: handler)
+    }
+
     public func start(handler: @escaping Handler) {
         stop()
         self.handler = handler

@@ -22,9 +22,16 @@ final class AppModel: ObservableObject {
     init(controller: KeyboardController = KeyboardController()) {
         self.controller = controller
         self.settings = SettingsStore.shared.load()
+        controller.onConnectionChange = { [weak self] connected in
+            DispatchQueue.main.async {
+                self?.connected = connected
+                self?.statusText = self?.controller.statusSummary() ?? ""
+            }
+        }
         refreshConnection()
         applyPersistedLighting()
         startPreviewLoop()
+        observeWakeAndQuit()
     }
 
     var baseColorBinding: Binding<Color> {
@@ -58,9 +65,16 @@ final class AppModel: ObservableObject {
     }
 
     func refreshConnection() {
-        connected = controller.refresh()
+        connected = controller.reconnect()
         statusText = controller.statusSummary()
         inputMonitoringGranted = controller.inputMonitoringGranted
+    }
+
+    func reconnectKeyboard() {
+        refreshConnection()
+        if connected {
+            lastMessage = "Keyboard reconnected and lighting restored."
+        }
     }
 
     func persistAndApply() {
@@ -142,6 +156,26 @@ final class AppModel: ObservableObject {
             lastMessage = "Isolated \(diagnosticKeyName) as \(diagnostic.displayName)"
         } catch {
             lastMessage = error.localizedDescription
+        }
+    }
+
+    private func observeWakeAndQuit() {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.controller.handleWake()
+                self?.refreshConnection()
+            }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.controller.prepareForQuit()
         }
     }
 

@@ -8,25 +8,43 @@ public protocol HIDTransport: AnyObject {
     func close()
 }
 
+public extension HIDTransport {
+    func invalidate() {
+        close()
+    }
+}
+
 public final class MockHIDTransport: HIDTransport {
-    public private(set) var sent: [RazerReport] = []
+    public var sent: [RazerReport] = []
     public var connected: Bool
+    public var present: Bool
     public var responses: [RazerReport] = []
 
     public init(connected: Bool = true) {
         self.connected = connected
+        self.present = connected
     }
 
-    public var isConnected: Bool { connected }
+    public var isConnected: Bool { connected && present }
+
+    public var failNextSends = 0
 
     public func refresh() throws {
-        if !connected {
+        if !present {
+            connected = false
             throw WidowGlowError.deviceNotFound
         }
+        connected = true
     }
 
     public func send(_ report: RazerReport) throws {
-        guard connected else { throw WidowGlowError.notConnected }
+        if failNextSends > 0 {
+            failNextSends -= 1
+            connected = false
+            present = false
+            throw WidowGlowError.reportFailed(-536870160)
+        }
+        guard connected && present else { throw WidowGlowError.notConnected }
         sent.append(report)
     }
 

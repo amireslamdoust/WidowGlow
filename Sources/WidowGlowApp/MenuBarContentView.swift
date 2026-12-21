@@ -74,6 +74,7 @@ struct MenuBarContentView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Button("Refresh") { model.refreshConnection() }
+            Button("Reconnect") { model.reconnectKeyboard() }
             if isPopover {
                 Button("Open Window") { openWindow(id: "main") }
             }

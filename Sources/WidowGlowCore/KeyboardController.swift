@@ -1,5 +1,11 @@
 import Foundation
 
+public enum DesiredLighting: Equatable, Sendable {
+    case hardware(effect: HardwareEffect, color: RGBColor, speed: UInt8)
+    case pattern(PatternConfiguration)
+    case matrix(KeyboardMatrix)
+}
+
 public final class KeyboardController: @unchecked Sendable {
     public let transport: HIDTransport
     public let engine: PatternEngine
@@ -7,21 +13,40 @@ public final class KeyboardController: @unchecked Sendable {
     public private(set) var lastFrame: KeyboardMatrix
     public private(set) var lastError: String?
     public private(set) var brightnessPercent: Int = 100
+    public private(set) var desiredLighting: DesiredLighting = .hardware(effect: .spectrum, color: .red, speed: 2)
     public var onFrame: ((KeyboardMatrix) -> Void)?
+    public var onConnectionChange: ((Bool) -> Void)?
 
     private var patternTimer: DispatchSourceTimer?
+    private var reconnectWork: DispatchWorkItem?
+    private var pollTimer: DispatchSourceTimer?
     private let queue = DispatchQueue(label: "WidowGlow.controller")
     private var patternRunning = false
+    private var reconnectAttempt = 0
+    private let hotplug = USBHotplugMonitor()
+    private let enableDeviceMonitoring: Bool
+    private let reconnectDelays: [TimeInterval] = [0.25, 0.6, 1.2]
 
     public init(
         transport: HIDTransport = USBDeviceTransport(),
         engine: PatternEngine = PatternEngine(),
-        keyMonitor: KeyMonitor = KeyMonitor()
+        keyMonitor: KeyMonitor = KeyMonitor(),
+        enableDeviceMonitoring: Bool = true
     ) {
         self.transport = transport
         self.engine = engine
         self.keyMonitor = keyMonitor
+        self.enableDeviceMonitoring = enableDeviceMonitoring
         self.lastFrame = KeyboardMatrix()
+        if enableDeviceMonitoring {
+            startMonitoring()
+        }
+    }
+
+    deinit {
+        pollTimer?.cancel()
+        reconnectWork?.cancel()
+        hotplug.stop()
     }
 
     public var isConnected: Bool {
@@ -39,13 +64,59 @@ public final class KeyboardController: @unchecked Sendable {
     @discardableResult
     public func refresh() -> Bool {
         do {
+            transport.close()
             try transport.refresh()
             lastError = nil
+            notifyConnection(true)
             return true
         } catch {
             lastError = error.localizedDescription
+            notifyConnection(false)
+            scheduleReconnect()
             return false
         }
+    }
+
+    @discardableResult
+    public func reconnect() -> Bool {
+        transport.close()
+        let opened = refresh()
+        if opened {
+            restoreLighting()
+        }
+        return opened
+    }
+
+    public func handleWake() {
+        keyMonitor.ensureRunning()
+        _ = reconnect()
+    }
+
+    public func handleDetach() {
+        transport.close()
+        lastError = "Razer BlackWidow V3 disconnected"
+        notifyConnection(false)
+        scheduleReconnect()
+    }
+
+    public func prepareForQuit() {
+        reconnectWork?.cancel()
+        pollTimer?.cancel()
+        let restoreColor: RGBColor
+        switch desiredLighting {
+        case .pattern(let configuration):
+            restoreColor = configuration.baseColor
+        case .hardware(_, let color, _):
+            restoreColor = color
+        case .matrix:
+            restoreColor = lastFrame[0, 1] == .black ? .white : lastFrame[0, 1]
+        }
+        stopPattern()
+        if transport.isConnected || refresh() {
+            try? setBrightness(percent: max(brightnessPercent, 1))
+            try? transport.send(HardwareEffect.static.report(color: restoreColor, speed: 2))
+        }
+        transport.close()
     }
 
     public func statusSummary() -> String {
@@ -83,20 +154,30 @@ public final class KeyboardController: @unchecked Sendable {
     }
 
     public func applyHardwareEffect(_ effect: HardwareEffect, color: RGBColor, speed: UInt8 = 2) throws {
+        desiredLighting = .hardware(effect: effect, color: color, speed: speed)
         stopPattern()
         try send(effect.report(color: color, speed: speed))
     }
 
     public func applyMatrix(_ matrix: KeyboardMatrix) throws {
+        desiredLighting = .matrix(matrix)
         lastFrame = matrix
         onFrame?(matrix)
-        if !transport.isConnected {
-            try transport.refresh()
+        do {
+            if !transport.isConnected {
+                try transport.refresh()
+            }
+            for report in matrix.customRowReports() {
+                try transport.send(report)
+            }
+            try transport.send(RazerCommandFactory.applyCustomFrame())
+            notifyConnection(true)
+        } catch {
+            transport.close()
+            notifyConnection(false)
+            scheduleReconnect()
+            throw error
         }
-        for report in matrix.customRowReports() {
-            try transport.send(report)
-        }
-        try transport.send(RazerCommandFactory.applyCustomFrame())
     }
 
     public func setKey(named name: String, color: RGBColor, exclusive: Bool = false) throws {
@@ -121,6 +202,7 @@ public final class KeyboardController: @unchecked Sendable {
     }
 
     public func startPattern(_ configuration: PatternConfiguration) {
+        desiredLighting = .pattern(configuration)
         stopPattern()
         engine.updateConfiguration(configuration)
         patternRunning = true
@@ -156,29 +238,123 @@ public final class KeyboardController: @unchecked Sendable {
         engine.render(at: time)
     }
 
+    public func restoreLighting() {
+        do {
+            try setBrightness(percent: brightnessPercent)
+            switch desiredLighting {
+            case .hardware(let effect, let color, let speed):
+                stopPattern()
+                try send(effect.report(color: color, speed: speed))
+            case .pattern(let configuration):
+                startPattern(configuration)
+            case .matrix(let matrix):
+                try applyMatrix(matrix)
+            }
+            lastError = nil
+            notifyConnection(true)
+        } catch {
+            lastError = error.localizedDescription
+            transport.close()
+            notifyConnection(false)
+            scheduleReconnect()
+        }
+    }
+
     private func tickPattern() {
         guard patternRunning else { return }
+        keyMonitor.ensureRunning()
         let frame = engine.render(at: Date().timeIntervalSince1970)
         lastFrame = frame
         onFrame?(frame)
         do {
             if !transport.isConnected {
                 try transport.refresh()
+                try restoreBrightnessOnly()
             }
             for report in frame.customRowReports() {
                 try transport.send(report)
             }
             try transport.send(RazerCommandFactory.applyCustomFrame())
             lastError = nil
+            notifyConnection(true)
         } catch {
             lastError = error.localizedDescription
+            transport.close()
+            notifyConnection(false)
+            scheduleReconnect()
         }
     }
 
     private func send(_ report: RazerReport) throws {
-        if !transport.isConnected {
-            try transport.refresh()
+        do {
+            if !transport.isConnected {
+                try transport.refresh()
+            }
+            try transport.send(report)
+            notifyConnection(true)
+        } catch {
+            transport.close()
+            notifyConnection(false)
+            scheduleReconnect()
+            throw error
         }
-        try transport.send(report)
+    }
+
+    private func restoreBrightnessOnly() throws {
+        let value = UInt8((Double(brightnessPercent) / 100.0 * 255.0).rounded())
+        try transport.send(RazerCommandFactory.brightness(value))
+    }
+
+    private func startMonitoring() {
+        hotplug.onAttach = { [weak self] in
+            self?.queue.async {
+                self?.reconnectAttempt = 0
+                self?.scheduleReconnect(immediate: false)
+            }
+        }
+        hotplug.onDetach = { [weak self] in
+            self?.queue.async {
+                self?.handleDetach()
+            }
+        }
+        hotplug.start()
+
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 1.5, repeating: 1.5)
+        timer.setEventHandler { [weak self] in
+            guard let self, !self.transport.isConnected else { return }
+            if self.reconnect() {
+                self.reconnectAttempt = 0
+            }
+        }
+        pollTimer = timer
+        timer.resume()
+    }
+
+    private func scheduleReconnect(immediate: Bool = false) {
+        reconnectWork?.cancel()
+        let delay: TimeInterval
+        if immediate {
+            delay = 0
+        } else if reconnectAttempt < reconnectDelays.count {
+            delay = reconnectDelays[reconnectAttempt]
+        } else {
+            delay = 1.5
+        }
+        reconnectAttempt += 1
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if self.reconnect() {
+                self.reconnectAttempt = 0
+            } else {
+                self.scheduleReconnect()
+            }
+        }
+        reconnectWork = work
+        queue.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func notifyConnection(_ connected: Bool) {
+        onConnectionChange?(connected)
     }
 }

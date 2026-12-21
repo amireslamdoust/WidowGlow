@@ -5,6 +5,7 @@
 #include <IOKit/usb/IOUSBLib.h>
 #include <IOKit/usb/USB.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -329,6 +330,175 @@ void razer_usb_close(razer_usb_device *device) {
 
 int razer_usb_is_open(const razer_usb_device *device) {
     return device != NULL && device->dev != NULL;
+}
+
+int razer_usb_is_alive(razer_usb_device *device) {
+    if (device == NULL || device->dev == NULL) {
+        return 0;
+    }
+    UInt16 vendor = 0;
+    IOReturn kr = (*device->dev)->GetDeviceVendor(device->dev, &vendor);
+    if (kr != kIOReturnSuccess || vendor != RAZER_VID) {
+        device->last_error = kr == kIOReturnSuccess ? kIOReturnNoDevice : kr;
+        return 0;
+    }
+    return 1;
+}
+
+static razer_usb_event_cb g_watch_cb = NULL;
+static void *g_watch_ctx = NULL;
+static pthread_t g_watch_thread;
+static int g_watch_running = 0;
+static CFRunLoopRef g_watch_loop = NULL;
+static IONotificationPortRef g_notify_port = NULL;
+static io_iterator_t g_matched_iter = IO_OBJECT_NULL;
+static io_iterator_t g_terminated_iter = IO_OBJECT_NULL;
+
+static int service_is_blackwidow(io_service_t service) {
+    int matched = 0;
+    CFTypeRef vendor_ref = IORegistryEntryCreateCFProperty(service, CFSTR(kUSBVendorID), kCFAllocatorDefault, 0);
+    CFTypeRef product_ref = IORegistryEntryCreateCFProperty(service, CFSTR(kUSBProductID), kCFAllocatorDefault, 0);
+    int vendor = 0;
+    int product = 0;
+    if (vendor_ref && CFGetTypeID(vendor_ref) == CFNumberGetTypeID()) {
+        CFNumberGetValue((CFNumberRef)vendor_ref, kCFNumberIntType, &vendor);
+    }
+    if (product_ref && CFGetTypeID(product_ref) == CFNumberGetTypeID()) {
+        CFNumberGetValue((CFNumberRef)product_ref, kCFNumberIntType, &product);
+    }
+    matched = (vendor == RAZER_VID && product == RAZER_PID_BLACKWIDOW_V3);
+    if (vendor_ref) {
+        CFRelease(vendor_ref);
+    }
+    if (product_ref) {
+        CFRelease(product_ref);
+    }
+    return matched;
+}
+
+static void drain_iterator(io_iterator_t iterator, int attached, int notify) {
+    io_service_t service;
+    int found = 0;
+    while ((service = IOIteratorNext(iterator))) {
+        if (service_is_blackwidow(service)) {
+            found = 1;
+        }
+        IOObjectRelease(service);
+    }
+    if (notify && found && g_watch_cb) {
+        g_watch_cb(attached, g_watch_ctx);
+    }
+}
+
+static void matched_callback(void *refcon, io_iterator_t iterator) {
+    (void)refcon;
+    drain_iterator(iterator, 1, 1);
+}
+
+static void terminated_callback(void *refcon, io_iterator_t iterator) {
+    (void)refcon;
+    drain_iterator(iterator, 0, 1);
+}
+
+static CFMutableDictionaryRef blackwidow_matching_dict(void) {
+    CFMutableDictionaryRef matching = IOServiceMatching(kIOUSBDeviceClassName);
+    if (matching == NULL) {
+        matching = IOServiceMatching("IOUSBHostDevice");
+    }
+    if (matching == NULL) {
+        return NULL;
+    }
+    int vendor = RAZER_VID;
+    int product = RAZER_PID_BLACKWIDOW_V3;
+    CFNumberRef vendor_ref = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &vendor);
+    CFNumberRef product_ref = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &product);
+    CFDictionarySetValue(matching, CFSTR(kUSBVendorID), vendor_ref);
+    CFDictionarySetValue(matching, CFSTR(kUSBProductID), product_ref);
+    CFRelease(vendor_ref);
+    CFRelease(product_ref);
+    return matching;
+}
+
+static void *watch_thread_main(void *unused) {
+    (void)unused;
+    g_watch_loop = CFRunLoopGetCurrent();
+    g_notify_port = IONotificationPortCreate(kIOMainPortDefault);
+    if (g_notify_port == NULL) {
+        g_watch_running = 0;
+        return NULL;
+    }
+    CFRunLoopAddSource(g_watch_loop, IONotificationPortGetRunLoopSource(g_notify_port), kCFRunLoopDefaultMode);
+
+    CFMutableDictionaryRef matched = blackwidow_matching_dict();
+    CFMutableDictionaryRef terminated = blackwidow_matching_dict();
+    if (matched) {
+        IOServiceAddMatchingNotification(
+            g_notify_port,
+            kIOMatchedNotification,
+            matched,
+            matched_callback,
+            NULL,
+            &g_matched_iter
+        );
+        drain_iterator(g_matched_iter, 1, 0);
+    }
+    if (terminated) {
+        IOServiceAddMatchingNotification(
+            g_notify_port,
+            kIOTerminatedNotification,
+            terminated,
+            terminated_callback,
+            NULL,
+            &g_terminated_iter
+        );
+        drain_iterator(g_terminated_iter, 0, 0);
+    }
+
+    CFRunLoopRun();
+
+    if (g_matched_iter != IO_OBJECT_NULL) {
+        IOObjectRelease(g_matched_iter);
+        g_matched_iter = IO_OBJECT_NULL;
+    }
+    if (g_terminated_iter != IO_OBJECT_NULL) {
+        IOObjectRelease(g_terminated_iter);
+        g_terminated_iter = IO_OBJECT_NULL;
+    }
+    if (g_notify_port) {
+        IONotificationPortDestroy(g_notify_port);
+        g_notify_port = NULL;
+    }
+    g_watch_loop = NULL;
+    return NULL;
+}
+
+int razer_usb_watch_start(razer_usb_event_cb callback, void *context) {
+    if (g_watch_running) {
+        g_watch_cb = callback;
+        g_watch_ctx = context;
+        return 0;
+    }
+    g_watch_cb = callback;
+    g_watch_ctx = context;
+    g_watch_running = 1;
+    if (pthread_create(&g_watch_thread, NULL, watch_thread_main, NULL) != 0) {
+        g_watch_running = 0;
+        return -1;
+    }
+    pthread_detach(g_watch_thread);
+    return 0;
+}
+
+void razer_usb_watch_stop(void) {
+    if (!g_watch_running) {
+        return;
+    }
+    g_watch_running = 0;
+    g_watch_cb = NULL;
+    g_watch_ctx = NULL;
+    if (g_watch_loop) {
+        CFRunLoopStop(g_watch_loop);
+    }
 }
 
 uint16_t razer_usb_report_index(const razer_usb_device *device) {
