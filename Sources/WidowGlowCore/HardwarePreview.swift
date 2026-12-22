@@ -62,26 +62,74 @@ public struct VisualKey: Equatable, Sendable {
     public var row: Int?
     public var col: Int?
     public var units: Double
+    public var tall: Bool
+    public var continuation: Bool
+    public var ledRow: Int?
+    public var ledCol: Int?
 
-    public init(label: String, shortLabel: String? = nil, row: Int?, col: Int?, units: Double) {
+    public init(
+        label: String,
+        shortLabel: String? = nil,
+        row: Int?,
+        col: Int?,
+        units: Double,
+        tall: Bool = false,
+        continuation: Bool = false,
+        ledRow: Int? = nil,
+        ledCol: Int? = nil
+    ) {
         self.label = label
         self.shortLabel = shortLabel ?? label
         self.row = row
         self.col = col
         self.units = units
+        self.tall = tall
+        self.continuation = continuation
+        self.ledRow = ledRow ?? row
+        self.ledCol = ledCol ?? col
     }
 
     public static func spacer(_ units: Double) -> VisualKey {
         VisualKey(label: "", row: nil, col: nil, units: units)
     }
 
-    public static func key(_ label: String, short: String? = nil, row: Int, col: Int, units: Double = 1) -> VisualKey {
-        VisualKey(label: label, shortLabel: short, row: row, col: col, units: units)
+    public static func key(_ label: String, short: String? = nil, row: Int, col: Int, units: Double = 1, tall: Bool = false) -> VisualKey {
+        VisualKey(label: label, shortLabel: short, row: row, col: col, units: units, tall: tall)
+    }
+
+    public static func continuation(of label: String, row: Int, col: Int, ledRow: Int, ledCol: Int, units: Double = 1) -> VisualKey {
+        VisualKey(
+            label: label,
+            shortLabel: "",
+            row: row,
+            col: col,
+            units: units,
+            continuation: true,
+            ledRow: ledRow,
+            ledCol: ledCol
+        )
     }
 }
 
 public enum KeyboardVisualLayout {
     public static let totalUnits = 23.0
+    public static let rowCount = 6
+    public static let keyGap = 2.0
+    public static let minimumUnit = 14.0
+    public static let previewPadding = 8.0
+
+    public static func unitWidth(forContentWidth width: Double) -> Double {
+        max(minimumUnit, (width - keyGap * 22) / totalUnits)
+    }
+
+    public static func previewHeight(forContentWidth width: Double) -> Double {
+        let unit = unitWidth(forContentWidth: width)
+        return unit * Double(rowCount) + keyGap * Double(rowCount - 1)
+    }
+
+    public static func previewHeight(forOuterWidth width: Double) -> Double {
+        previewHeight(forContentWidth: max(0, width - previewPadding * 2)) + previewPadding * 2
+    }
 
     public static let rows: [[VisualKey]] = [
         [
@@ -116,7 +164,7 @@ public enum KeyboardVisualLayout {
             .spacer(0.5),
             .key("Del", short: "Dl", row: 2, col: 15), .key("End", short: "En", row: 2, col: 16), .key("PgDn", short: "PD", row: 2, col: 17),
             .spacer(0.5),
-            .key("Num7", short: "7", row: 2, col: 18), .key("Num8", short: "8", row: 2, col: 19), .key("Num9", short: "9", row: 2, col: 20), .key("Num+", short: "+", row: 2, col: 21)
+            .key("Num7", short: "7", row: 2, col: 18), .key("Num8", short: "8", row: 2, col: 19), .key("Num9", short: "9", row: 2, col: 20), .key("Num+", short: "+", row: 2, col: 21, tall: true)
         ],
         [
             .key("Caps", row: 3, col: 1, units: 1.75),
@@ -127,7 +175,7 @@ public enum KeyboardVisualLayout {
             .spacer(0.5),
             .spacer(3),
             .spacer(0.5),
-            .key("Num4", short: "4", row: 3, col: 18), .key("Num5", short: "5", row: 3, col: 19), .key("Num6", short: "6", row: 3, col: 20), .key("Num+", short: "+", row: 3, col: 21)
+            .key("Num4", short: "4", row: 3, col: 18), .key("Num5", short: "5", row: 3, col: 19), .key("Num6", short: "6", row: 3, col: 20), .continuation(of: "Num+", row: 3, col: 21, ledRow: 2, ledCol: 21)
         ],
         [
             .key("LShift", short: "Shift", row: 4, col: 1, units: 2.25),
@@ -138,7 +186,7 @@ public enum KeyboardVisualLayout {
             .spacer(0.5),
             .spacer(1), .key("Up", row: 4, col: 16), .spacer(1),
             .spacer(0.5),
-            .key("Num1", short: "1", row: 4, col: 18), .key("Num2", short: "2", row: 4, col: 19), .key("Num3", short: "3", row: 4, col: 20), .key("NumEnt", short: "En", row: 4, col: 21)
+            .key("Num1", short: "1", row: 4, col: 18), .key("Num2", short: "2", row: 4, col: 19), .key("Num3", short: "3", row: 4, col: 20), .key("NumEnt", short: "En", row: 4, col: 21, tall: true)
         ],
         [
             .key("LCtrl", short: "Ctrl", row: 5, col: 1, units: 1.5),
@@ -152,7 +200,7 @@ public enum KeyboardVisualLayout {
             .spacer(0.5),
             .key("Left", short: "Lt", row: 5, col: 15), .key("Down", short: "Dn", row: 5, col: 16), .key("Right", short: "Rt", row: 5, col: 17),
             .spacer(0.5),
-            .key("Num0", short: "0", row: 5, col: 19, units: 2), .key("Num.", short: ".", row: 5, col: 20), .key("NumEnt", short: "En", row: 5, col: 21)
+            .key("Num0", short: "0", row: 5, col: 19, units: 2), .key("Num.", short: ".", row: 5, col: 20), .continuation(of: "NumEnt", row: 5, col: 21, ledRow: 4, ledCol: 21)
         ]
     ]
 }

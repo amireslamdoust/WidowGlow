@@ -34,6 +34,55 @@ final class TUIAndLifecycleTests: XCTestCase {
         }
     }
 
+    func testPreviewHeightGrowsWithWidthAndFitsSixRows() {
+        let narrow = KeyboardVisualLayout.previewHeight(forOuterWidth: 560)
+        let wide = KeyboardVisualLayout.previewHeight(forOuterWidth: 1400)
+        XCTAssertGreaterThan(wide, narrow)
+        for width in [560.0, 720.0, 1400.0] {
+            let content = width - KeyboardVisualLayout.previewPadding * 2
+            let unit = KeyboardVisualLayout.unitWidth(forContentWidth: content)
+            let expected = unit * 6 + KeyboardVisualLayout.keyGap * 5 + KeyboardVisualLayout.previewPadding * 2
+            XCTAssertEqual(KeyboardVisualLayout.previewHeight(forOuterWidth: width), expected, accuracy: 0.001)
+            XCTAssertGreaterThanOrEqual(KeyboardVisualLayout.previewHeight(forOuterWidth: width), 148)
+        }
+    }
+
+    func testDescriptionsFitAt80And120Columns() {
+        var preview = KeyboardMatrix()
+        preview.fill(.blue)
+        var settings = LightingSettings()
+        settings.softwarePatternEnabled = true
+        settings.pattern.pattern = .rippleExplosion
+        for width in [80, 120] {
+            let snapshot = TUISnapshot(
+                width: width,
+                height: width == 80 ? 24 : 35,
+                connected: true,
+                brightness: 100,
+                tab: 1,
+                selection: 0,
+                settings: settings,
+                preview: preview,
+                message: "Keyboard connected."
+            )
+            let lines = TUIRenderer.lines(for: snapshot).map(stripANSI)
+            let joined = lines.joined(separator: "\n")
+            XCTAssertTrue(joined.contains("ON"), "running pattern should show ON at \(width)")
+            XCTAssertTrue(joined.contains("Rainbow"), "rainbow toggle should be labelled at \(width)")
+            for pattern in SoftwarePattern.allCases {
+                if width == 120 {
+                    XCTAssertTrue(joined.contains(pattern.summary), "\(pattern.displayName) description should fit in full at 120")
+                }
+            }
+            for line in lines where line.contains("Ring races") || line.contains("neighbours bloom") {
+                XCTAssertFalse(line.contains("…"), "description should fit without truncation at \(width): \(line)")
+            }
+        }
+        XCTAssertEqual(TUIRenderer.fitDescription("Ring races out from each key press.", width: 40), "Ring races out from each key press.")
+        XCTAssertEqual(TUIRenderer.fitDescription("Ring races out from each key press.", width: 16), "Ring races out…")
+        XCTAssertFalse(TUIRenderer.fitDescription("Ring races out from each key press.", width: 16).contains("fro"))
+    }
+
     func testDefaultTUISelectionIsWaveNotOff() {
         let effects = HardwareEffect.allCases.filter { $0 != .custom }
         XCTAssertEqual(effects.first, .off)
@@ -101,6 +150,28 @@ final class TUIAndLifecycleTests: XCTestCase {
             root.appendingPathComponent(".build/arm64-apple-macosx/debug/widowglow-cli")
         ]
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0.path) } ?? candidates[0]
+    }
+
+    private func stripANSI(_ text: String) -> String {
+        var result = ""
+        var index = text.startIndex
+        while index < text.endIndex {
+            if text[index] == "\u{001B}" {
+                index = text.index(after: index)
+                if index < text.endIndex && text[index] == "[" {
+                    index = text.index(after: index)
+                    while index < text.endIndex {
+                        let ch = text[index]
+                        index = text.index(after: index)
+                        if ch.isLetter { break }
+                    }
+                }
+                continue
+            }
+            result.append(text[index])
+            index = text.index(after: index)
+        }
+        return result
     }
 
     private func lastEffect(from log: String) throws -> UInt8? {

@@ -140,9 +140,14 @@ public enum TUIRenderer {
                 written = start
             }
             let cellWidth = max(1, end - start - (key.row == nil ? 0 : 1))
-            if let row = key.row, let col = key.col {
+            if let row = key.ledRow ?? key.row, let col = key.ledCol ?? key.col {
                 let color = sessionOff ? RGBColor.black : preview[row, col]
-                let preferred = (compact || cellWidth < key.label.count) ? key.shortLabel : key.label
+                let preferred: String
+                if key.continuation {
+                    preferred = ""
+                } else {
+                    preferred = (compact || cellWidth < key.label.count) ? key.shortLabel : key.label
+                }
                 let label = preferred.count <= cellWidth ? preferred : String(preferred.prefix(cellWidth))
                 let padded = padCenter(label, width: cellWidth)
                 line += ANSI.bg(color.r, color.g, color.b) + contrastingForeground(color) + padded + Theme.base
@@ -162,9 +167,9 @@ public enum TUIRenderer {
 
     private static func bodyLines(snapshot: TUISnapshot, width: Int, remaining: Int) -> [String] {
         let wide = width >= 120
-        let listWidth = wide ? width - 44 : width
-        let settingsWidth = wide ? 41 : width
-        let settings = settingsLines(snapshot: snapshot, width: settingsWidth)
+        let listWidth = wide ? width - 47 : width
+        let settingsWidth = wide ? 44 : width
+        let settings = settingsLines(snapshot: snapshot, width: settingsWidth, compact: !wide && snapshot.height <= 24)
         let listBudget = wide ? remaining : max(3, remaining - settings.count - 1)
         let list = listLines(snapshot: snapshot, width: listWidth, remaining: listBudget)
         if wide {
@@ -198,7 +203,12 @@ public enum TUIRenderer {
         var lines = [sectionTitle(title, width: width)]
         let budget = max(1, remaining - 1)
         let selectedRow = rows.firstIndex { $0.selectableIndex == snapshot.selection } ?? 0
-        let start = max(0, min(selectedRow - budget + 1, max(0, rows.count - budget)))
+        let activeRow = rows.firstIndex { $0.active }
+        var start = max(0, min(selectedRow - budget + 1, max(0, rows.count - budget)))
+        if let activeRow {
+            if activeRow < start { start = activeRow }
+            if activeRow >= start + budget { start = max(0, activeRow - budget + 1) }
+        }
         let end = min(rows.count, start + budget)
         if rows.count > budget {
             lines[0] = sectionTitle("\(title)  \(start + 1)-\(end) of \(rows.count)", width: width)
@@ -209,12 +219,15 @@ public enum TUIRenderer {
                 continue
             }
             let selected = row.selectableIndex == snapshot.selection
-            let on = row.active ? " ON" : ""
+            let marker = row.active ? "ON" : "  "
             let text: String
             if width >= 72 {
-                text = "\(on.isEmpty ? "   " : on) \(row.title)  \(row.detail)"
+                let titleWidth = 22
+                let detailWidth = max(0, width - 3 - titleWidth - 2)
+                let detail = fitDescription(row.detail, width: detailWidth)
+                text = "\(marker) \(padRight(row.title, width: titleWidth))  \(detail)"
             } else {
-                text = "\(on.isEmpty ? "   " : on) \(row.title)"
+                text = "\(marker) \(row.title)"
             }
             if selected {
                 lines.append(Theme.cursor + padRightVisible(text, width: width))
@@ -257,11 +270,11 @@ public enum TUIRenderer {
             return rows
         default:
             let labels: [(String, String)] = [
-                ("Full Red", "Lights every key pure red so weak LEDs stand out."),
-                ("Full Green", "Lights every key pure green so weak LEDs stand out."),
-                ("Full Blue", "Lights every key pure blue so weak LEDs stand out."),
-                ("Full White", "Lights every key white so weak LEDs stand out."),
-                ("Off", "Turns every LED off for this diagnostic.")
+                ("Full Red", "Every key pure red to spot weak LEDs."),
+                ("Full Green", "Every key pure green to spot weak LEDs."),
+                ("Full Blue", "Every key pure blue to spot weak LEDs."),
+                ("Full White", "Every key white to spot weak LEDs."),
+                ("Off", "Turns every LED off for this check.")
             ]
             return labels.enumerated().map { index, item in
                 ListRow(heading: nil, title: item.0, detail: item.1, active: false, selectableIndex: index)
@@ -283,27 +296,38 @@ public enum TUIRenderer {
         SoftwarePattern.allCases.filter(\.isReactive) + SoftwarePattern.allCases.filter { !$0.isReactive }
     }
 
-    private static func settingsLines(snapshot: TUISnapshot, width: Int) -> [String] {
-        let barWidth = max(6, min(14, width - 24))
+    private static func settingsLines(snapshot: TUISnapshot, width: Int, compact: Bool) -> [String] {
+        let barWidth = compact ? 6 : max(6, min(10, width - 28))
         let base = snapshot.settings.pattern.baseColor
         let accent = snapshot.settings.pattern.accentColor
-        if width < 46 {
+        let rainbow = snapshot.settings.pattern.rainbow ? "on" : "off"
+        if compact {
             return [
-                sectionTitle("Settings", width: width),
-                Theme.body + "Brightness " + bar(Double(snapshot.brightness) / 100.0, width: barWidth) + " \(snapshot.brightness)% [ ]",
-                Theme.body + "Speed " + bar(snapshot.settings.pattern.speed, width: barWidth) + String(format: " %.2f -+", snapshot.settings.pattern.speed),
-                Theme.body + "Base " + swatch(base) + " " + base.hexString + " b",
-                Theme.body + "Accent " + swatch(accent) + " " + accent.hexString + " a  r " + (snapshot.settings.pattern.rainbow ? "on" : "off")
+                Theme.body + "Brightness " + bar(Double(snapshot.brightness) / 100.0, width: barWidth) + " \(snapshot.brightness)%   keys [ ]   Speed " + bar(snapshot.settings.pattern.speed, width: 4) + String(format: " %.2f   keys - +", snapshot.settings.pattern.speed),
+                Theme.body + "Base " + swatch(base) + " \(base.hexString)   key b   Accent " + swatch(accent) + " \(accent.hexString)   key a   Rainbow \(rainbow)   key r"
             ]
         }
         return [
             sectionTitle("Settings", width: width),
-            Theme.body + "Brightness " + bar(Double(snapshot.brightness) / 100.0, width: barWidth) + " \(snapshot.brightness)%  [ ]",
-            Theme.body + "Speed      " + bar(snapshot.settings.pattern.speed, width: barWidth) + String(format: " %.2f  - +", snapshot.settings.pattern.speed),
-            Theme.body + "Base   " + swatch(base) + " \(base.hexString)  b",
-            Theme.body + "Accent " + swatch(accent) + " \(accent.hexString)  a",
-            Theme.muted + "Rainbow " + (snapshot.settings.pattern.rainbow ? "on" : "off") + "  r"
+            Theme.body + "Brightness " + bar(Double(snapshot.brightness) / 100.0, width: barWidth) + " \(snapshot.brightness)%   keys [ ]",
+            Theme.body + "Speed      " + bar(snapshot.settings.pattern.speed, width: barWidth) + String(format: " %.2f   keys - +", snapshot.settings.pattern.speed),
+            Theme.body + "Base   " + swatch(base) + " \(base.hexString)   key b",
+            Theme.body + "Accent " + swatch(accent) + " \(accent.hexString)   key a",
+            Theme.body + "Rainbow \(rainbow)   key r"
         ]
+    }
+
+    public static func fitDescription(_ text: String, width: Int) -> String {
+        if width <= 0 { return "" }
+        if text.count <= width { return text }
+        if width == 1 { return "…" }
+        let limit = width - 1
+        let prefix = String(text.prefix(limit))
+        if let space = prefix.lastIndex(of: " ") {
+            let word = String(prefix[..<space]).trimmingCharacters(in: .whitespaces)
+            if !word.isEmpty { return word + "…" }
+        }
+        return prefix + "…"
     }
 
     private static func statusLine(snapshot: TUISnapshot, width: Int) -> String {
@@ -345,6 +369,11 @@ public enum TUIRenderer {
         let pad = max(0, width - clipped.count)
         let left = pad / 2
         return String(repeating: " ", count: left) + clipped + String(repeating: " ", count: pad - left)
+    }
+
+    private static func padRight(_ text: String, width: Int) -> String {
+        if text.count >= width { return String(text.prefix(width)) }
+        return text + String(repeating: " ", count: width - text.count)
     }
 
     private static func padRightVisible(_ text: String, width: Int) -> String {

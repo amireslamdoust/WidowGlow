@@ -15,9 +15,9 @@ struct WidowGlowApp: App {
 
         Window("WidowGlow", id: "main") {
             MenuBarContentView(model: model, isPopover: false)
-                .frame(minWidth: 560, minHeight: 620)
+                .frame(minWidth: 620, minHeight: 680)
         }
-        .defaultSize(width: 720, height: 640)
+        .defaultSize(width: 760, height: 760)
 
         Window("Per-Key Editor", id: "per-key") {
             PerKeyEditorWindow(model: model)

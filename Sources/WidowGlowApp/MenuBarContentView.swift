@@ -38,7 +38,7 @@ struct MenuBarContentView: View {
                     } else {
                         DiagnosticsPanel(model: model)
                     }
-                    if !model.lastMessage.isEmpty {
+                    if showsLastMessage {
                         Text(model.lastMessage)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -210,6 +210,12 @@ struct MenuBarContentView: View {
         }
     }
 
+    private var showsLastMessage: Bool {
+        let message = model.lastMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !message.isEmpty else { return false }
+        return !model.statusText.contains(message)
+    }
+
     private var nowPlayingName: String {
         if model.settings.softwarePatternEnabled {
             return model.settings.pattern.pattern.displayName
@@ -257,15 +263,26 @@ struct MenuBarContentView: View {
 
     @ViewBuilder
     private func activeButton(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
-        if active {
-            Button(title, action: action)
+        Group {
+            if active {
+                Button(action: action) {
+                    Text(title)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity, minHeight: 28)
+                }
                 .buttonStyle(.borderedProminent)
-                .frame(maxWidth: .infinity, minHeight: 28)
-        } else {
-            Button(title, action: action)
+            } else {
+                Button(action: action) {
+                    Text(title)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity, minHeight: 28)
+                }
                 .buttonStyle(.bordered)
-                .frame(maxWidth: .infinity, minHeight: 28)
+            }
         }
+        .frame(maxWidth: .infinity)
     }
 }
 

@@ -25,13 +25,13 @@ public enum HardwareEffect: String, CaseIterable, Sendable, Codable {
 
     public var summary: String {
         switch self {
-        case .off: return "Turns the backlight off for this session only."
-        case .static: return "Lights every key in the static colour."
-        case .breathing: return "The static colour slowly brightens and dims."
-        case .spectrum: return "Every key cycles through the rainbow together."
-        case .wave: return "A rainbow band travels across the keyboard."
-        case .reactive: return "A pressed key flashes in the static colour, then fades."
-        case .starlight: return "Random keys twinkle in the static colour."
+        case .off: return "Backlight off for this session only."
+        case .static: return "Every key lit in the static colour."
+        case .breathing: return "Static colour brightens and dims."
+        case .spectrum: return "All keys cycle through the rainbow."
+        case .wave: return "Rainbow band travels across the keys."
+        case .reactive: return "Pressed key flashes, then fades."
+        case .starlight: return "Random keys twinkle in static colour."
         case .custom: return "Shows a custom per-key frame."
         }
     }
@@ -102,19 +102,19 @@ public enum SoftwarePattern: String, CaseIterable, Sendable, Codable {
 
     public var summary: String {
         switch self {
-        case .rippleExplosion: return "A ring of accent colour races out from each key you press."
-        case .reactiveBurst: return "The pressed key and its neighbours bloom, then fade to the base."
-        case .crosshairLaser: return "A fading cross lights the row and column of the key you press."
-        case .fireworkSparks: return "A key press throws sparks outward. Sparks also appear on their own."
-        case .keyTrail: return "Recently pressed keys stay lit, then fade back to the base."
-        case .typingHeatmap: return "Keys you press often glow hotter; unused keys stay dim."
-        case .matrixRain: return "Accent-coloured streaks fall down each column."
-        case .fireEmbers: return "A flickering fire rises from the bottom row."
-        case .auroraPlasma: return "Soft colour bands drift across the keys."
+        case .rippleExplosion: return "Ring races out from each key press."
+        case .reactiveBurst: return "Key and neighbours bloom, then fade."
+        case .crosshairLaser: return "Cross lights that key's row and column."
+        case .fireworkSparks: return "Sparks fly out; some appear on their own."
+        case .keyTrail: return "Pressed keys stay lit, then fade away."
+        case .typingHeatmap: return "Often-used keys glow hotter than others."
+        case .matrixRain: return "Streaks fall down each column."
+        case .fireEmbers: return "Fire flickers up from the bottom row."
+        case .auroraPlasma: return "Soft colour bands drift across keys."
         case .cyberpunkPulse: return "Neon bands slide sideways and pulse."
-        case .radarSweep: return "A bright sweep rotates around the centre of the board."
-        case .raindrops: return "Expanding rings appear at random keys and where you type."
-        case .knightRider: return "A bright scanner slides left and right across every row."
+        case .radarSweep: return "Bright sweep rotates around the centre."
+        case .raindrops: return "Rings expand at random keys and typing."
+        case .knightRider: return "Scanner slides left and right each row."
         }
     }
 }
