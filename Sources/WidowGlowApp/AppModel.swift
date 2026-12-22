@@ -27,13 +27,16 @@ final class AppModel: ObservableObject {
             DispatchQueue.main.async {
                 self?.connected = connected
                 self?.statusText = self?.controller.statusSummary() ?? ""
+                self?.refreshPreviewFrame()
             }
         }
         controller.onFrame = { [weak self] frame in
             DispatchQueue.main.async {
-                self?.preview = frame
+                guard let self, self.settings.softwarePatternEnabled else { return }
+                self.preview = frame
             }
         }
+        refreshPreviewFrame()
         applyPersistedLighting()
         startPreviewLoop()
         observeWakeAndQuit()
@@ -107,7 +110,7 @@ final class AppModel: ObservableObject {
                     self.lastMessage = ""
                     self.connected = self.controller.isConnected
                     self.statusText = self.controller.statusSummary()
-                    self.preview = self.controller.lastFrame
+                    self.refreshPreviewFrame()
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -201,14 +204,33 @@ final class AppModel: ObservableObject {
     }
 
     private func startPreviewLoop() {
-        previewTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 15.0, repeats: true) { [weak self] _ in
+        previewTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 12.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self else { return }
-                if self.settings.softwarePatternEnabled {
-                    self.preview = self.controller.lastFrame
-                }
+                self?.refreshPreviewFrame()
             }
         }
+    }
+
+    func refreshPreviewNow() {
+        refreshPreviewFrame()
+    }
+
+    private func refreshPreviewFrame() {
+        guard previewSurfaceVisible else { return }
+        if settings.softwarePatternEnabled {
+            preview = controller.lastFrame
+            return
+        }
+        preview = HardwarePreview.render(
+            effect: settings.hardwareEffect,
+            color: settings.staticColor,
+            time: Date().timeIntervalSince1970,
+            dimmed: !connected
+        )
+    }
+
+    private var previewSurfaceVisible: Bool {
+        NSApp.windows.contains { $0.isVisible }
     }
 }
 

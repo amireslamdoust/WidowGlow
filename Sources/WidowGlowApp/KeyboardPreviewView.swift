@@ -9,21 +9,21 @@ struct KeyboardPreviewView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let spacing: CGFloat = 2
-            let cell = max(12, (geometry.size.width - spacing * CGFloat(KeyboardMatrix.cols - 1)) / CGFloat(KeyboardMatrix.cols))
-            VStack(alignment: .leading, spacing: spacing) {
-                ForEach(0..<KeyboardMatrix.rows, id: \.self) { row in
-                    HStack(spacing: spacing) {
-                        ForEach(0..<KeyboardMatrix.cols, id: \.self) { col in
-                            cellView(row: row, col: col, size: cell)
+            let gap: CGFloat = 2
+            let unit = max(14, (geometry.size.width - gap * 22) / CGFloat(KeyboardVisualLayout.totalUnits))
+            VStack(alignment: .leading, spacing: gap) {
+                ForEach(Array(KeyboardVisualLayout.rows.enumerated()), id: \.offset) { _, row in
+                    HStack(spacing: gap) {
+                        ForEach(Array(row.enumerated()), id: \.offset) { _, item in
+                            keyView(item, unit: unit, gap: gap)
                         }
                     }
                 }
             }
             .frame(width: geometry.size.width, alignment: .leading)
         }
-        .frame(height: 172)
-        .padding(10)
+        .frame(height: 148)
+        .padding(8)
         .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
@@ -32,54 +32,36 @@ struct KeyboardPreviewView: View {
     }
 
     @ViewBuilder
-    private func cellView(row: Int, col: Int, size: CGFloat) -> some View {
-        let key = USQWERTYLayout.key(row: row, col: col)
-        let color = matrix[row, col]
-        RoundedRectangle(cornerRadius: 3)
-            .fill(key == nil ? Color.white.opacity(0.05) : Color(color))
-            .shadow(color: key == nil ? .clear : Color(color).opacity(0.55), radius: 2, y: 0)
-            .frame(width: size, height: size)
-            .overlay(
-                RoundedRectangle(cornerRadius: 3)
-                    .stroke(selected?.row == row && selected?.col == col ? Color.white : Color.white.opacity(0.08), lineWidth: 1)
-            )
-            .overlay {
-                if showsLabels, let key {
-                    Text(shortLabel(key.label))
-                        .font(.system(size: max(6, size * 0.38), weight: .medium, design: .monospaced))
-                        .foregroundStyle(luma(color) > 420 ? Color.black : Color.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .padding(.horizontal, 1)
+    private func keyView(_ item: VisualKey, unit: CGFloat, gap: CGFloat) -> some View {
+        let width = CGFloat(item.units) * unit + CGFloat(max(0, item.units - 1)) * gap
+        if let row = item.row, let col = item.col {
+            let color = matrix[row, col]
+            let key = USQWERTYLayout.key(row: row, col: col)
+            RoundedRectangle(cornerRadius: 3)
+                .fill(Color(color))
+                .frame(width: width, height: unit)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 3)
+                        .stroke(selected?.row == row && selected?.col == col ? Color.white : Color.white.opacity(0.10), lineWidth: 1)
+                )
+                .overlay {
+                    if showsLabels {
+                        Text(item.shortLabel)
+                            .font(.system(size: max(7, unit * 0.42), weight: .semibold, design: .rounded))
+                            .foregroundStyle(luma(color) > 420 ? Color.black : Color.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.4)
+                            .padding(.horizontal, 1)
+                    }
                 }
-            }
-            .onTapGesture {
-                if let key {
-                    onSelect?(key)
+                .onTapGesture {
+                    if let key {
+                        onSelect?(key)
+                    }
                 }
-            }
-            .help(key?.label ?? "")
-    }
-
-    private func shortLabel(_ label: String) -> String {
-        switch label {
-        case "Space": return "Spc"
-        case "Bksp": return "Bk"
-        case "Enter": return "Ent"
-        case "LShift": return "Sh"
-        case "RShift": return "Sh"
-        case "LCtrl": return "Ct"
-        case "RCtrl": return "Ct"
-        case "LCmd": return "Cmd"
-        case "LAlt": return "Alt"
-        case "RAlt": return "Alt"
-        case "Caps": return "Cap"
-        case "PrtSc": return "Prt"
-        case "ScrLk": return "Scr"
-        case "Pause": return "Pau"
-        case "NumEnt": return "Ent"
-        default:
-            return label.count <= 3 ? label : String(label.prefix(3))
+                .help(item.label)
+        } else {
+            Color.clear.frame(width: width, height: unit)
         }
     }
 

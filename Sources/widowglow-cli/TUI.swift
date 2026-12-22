@@ -10,7 +10,7 @@ final class WidowGlowTUI {
     private var selection = 0
     private var running = true
     private var preview = KeyboardMatrix()
-    private var message = "Ready"
+    private var message = ""
     private var sessionOff = false
     private var lastLines: [String] = []
     private var lastDraw = Date.distantPast
@@ -24,7 +24,10 @@ final class WidowGlowTUI {
     init(controller: KeyboardController) {
         self.controller = controller
         self.settings = SettingsStore.shared.load()
-        if let waveIndex = HardwareEffect.allCases.filter({ $0 != .custom }).firstIndex(of: settings.hardwareEffect) {
+        if settings.softwarePatternEnabled, let patternIndex = SoftwarePattern.allCases.firstIndex(of: settings.pattern.pattern) {
+            tab = 1
+            selection = patternIndex
+        } else if let waveIndex = HardwareEffect.allCases.filter({ $0 != .custom }).firstIndex(of: settings.hardwareEffect) {
             selection = waveIndex
         }
     }
@@ -71,37 +74,23 @@ final class WidowGlowTUI {
     }
 
     private func updatePreview() {
-        let frame = controller.lastFrame
-        if frame != preview {
-            preview = frame
+        let fallback: KeyboardMatrix
+        if sessionOff || (!settings.softwarePatternEnabled && settings.hardwareEffect == .off) {
+            fallback = KeyboardMatrix()
+        } else if settings.softwarePatternEnabled {
+            fallback = controller.lastFrame
+        } else {
+            fallback = HardwarePreview.render(
+                effect: settings.hardwareEffect,
+                color: settings.staticColor,
+                time: Date().timeIntervalSince1970,
+                dimmed: !controller.isConnected
+            )
+        }
+        if fallback != preview {
+            preview = fallback
             dirty = true
-        } else if !settings.softwarePatternEnabled && !sessionOff {
-            let fallback = hardwarePreview()
-            if fallback != preview {
-                preview = fallback
-                dirty = true
-            }
         }
-    }
-
-    private func hardwarePreview() -> KeyboardMatrix {
-        var matrix = KeyboardMatrix()
-        switch settings.hardwareEffect {
-        case .off:
-            matrix.fill(.black)
-        case .static:
-            matrix.fill(settings.staticColor)
-        case .wave, .spectrum:
-            let time = Date().timeIntervalSince1970
-            for row in 0..<KeyboardMatrix.rows {
-                for col in 0..<KeyboardMatrix.cols {
-                    matrix[row, col] = RGBColor.hsv(h: Double(col) * 16 + time * 40, s: 1, v: 1)
-                }
-            }
-        default:
-            matrix.fill(settings.staticColor)
-        }
-        return matrix
     }
 
     private func applyCurrent(showErrors: Bool = true) {
@@ -281,7 +270,11 @@ final class WidowGlowTUI {
 
     private func drawIfNeeded() {
         let now = Date()
-        let animated = settings.softwarePatternEnabled || settings.hardwareEffect == .wave || settings.hardwareEffect == .spectrum
+        let animated = settings.softwarePatternEnabled
+            || settings.hardwareEffect == .wave
+            || settings.hardwareEffect == .spectrum
+            || settings.hardwareEffect == .breathing
+            || settings.hardwareEffect == .starlight
         if !dirty && (!animated || now.timeIntervalSince(lastDraw) < 0.12) {
             return
         }

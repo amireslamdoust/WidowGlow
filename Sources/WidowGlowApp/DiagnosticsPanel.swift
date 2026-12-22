@@ -44,14 +44,6 @@ struct DiagnosticsPanel: View {
                     Toggle("Dim others", isOn: $model.diagnosticDim)
                 }
 
-                KeyboardPreviewView(
-                    matrix: model.preview,
-                    selected: USQWERTYLayout.key(named: model.diagnosticKeyName),
-                    onSelect: { key in
-                        model.diagnosticKeyName = key.label
-                    }
-                )
-
                 HStack(spacing: 6) {
                     isolateButton("Red", .red, .red)
                     isolateButton("Green", .green, .green)

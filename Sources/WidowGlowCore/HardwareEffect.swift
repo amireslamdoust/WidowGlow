@@ -23,6 +23,19 @@ public enum HardwareEffect: String, CaseIterable, Sendable, Codable {
         }
     }
 
+    public var summary: String {
+        switch self {
+        case .off: return "Turns the backlight off for this session only."
+        case .static: return "Lights every key in the static colour."
+        case .breathing: return "The static colour slowly brightens and dims."
+        case .spectrum: return "Every key cycles through the rainbow together."
+        case .wave: return "A rainbow band travels across the keyboard."
+        case .reactive: return "A pressed key flashes in the static colour, then fades."
+        case .starlight: return "Random keys twinkle in the static colour."
+        case .custom: return "Shows a custom per-key frame."
+        }
+    }
+
     public func report(color: RGBColor, speed: UInt8 = 0x02, store: UInt8 = RazerDeviceID.noStore) -> RazerReport {
         switch self {
         case .off:
@@ -84,6 +97,24 @@ public enum SoftwarePattern: String, CaseIterable, Sendable, Codable {
             return true
         default:
             return false
+        }
+    }
+
+    public var summary: String {
+        switch self {
+        case .rippleExplosion: return "A ring of accent colour races out from each key you press."
+        case .reactiveBurst: return "The pressed key and its neighbours bloom, then fade to the base."
+        case .crosshairLaser: return "A fading cross lights the row and column of the key you press."
+        case .fireworkSparks: return "A key press throws sparks outward. Sparks also appear on their own."
+        case .keyTrail: return "Recently pressed keys stay lit, then fade back to the base."
+        case .typingHeatmap: return "Keys you press often glow hotter; unused keys stay dim."
+        case .matrixRain: return "Accent-coloured streaks fall down each column."
+        case .fireEmbers: return "A flickering fire rises from the bottom row."
+        case .auroraPlasma: return "Soft colour bands drift across the keys."
+        case .cyberpunkPulse: return "Neon bands slide sideways and pulse."
+        case .radarSweep: return "A bright sweep rotates around the centre of the board."
+        case .raindrops: return "Expanding rings appear at random keys and where you type."
+        case .knightRider: return "A bright scanner slides left and right across every row."
         }
     }
 }

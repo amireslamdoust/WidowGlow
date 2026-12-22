@@ -23,7 +23,12 @@ struct MenuBarContentView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Live Keyboard Preview")
                             .font(.headline)
-                        KeyboardPreviewView(matrix: model.preview)
+                        KeyboardPreviewView(
+                            matrix: model.preview,
+                            selected: tab == 2 ? USQWERTYLayout.key(named: model.diagnosticKeyName) : nil,
+                            onSelect: tab == 2 ? { key in model.diagnosticKeyName = key.label } : nil
+                        )
+                        .onAppear { model.refreshPreviewNow() }
                     }
                     .glowCard()
                     if tab == 0 {
@@ -42,8 +47,8 @@ struct MenuBarContentView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(height: isPopover ? 500 : nil)
-            .frame(maxHeight: isPopover ? 500 : .infinity)
+            .frame(height: isPopover ? 560 : nil)
+            .frame(maxHeight: isPopover ? 560 : .infinity)
 
             HStack {
                 Button("Per-Key Editor") { openWindow(id: "per-key") }
@@ -52,10 +57,10 @@ struct MenuBarContentView: View {
             }
         }
         .padding(14)
-        .frame(width: isPopover ? 560 : nil)
+        .frame(width: isPopover ? 620 : nil)
         .frame(
-            minWidth: 560,
-            maxWidth: isPopover ? 560 : .infinity,
+            minWidth: 620,
+            maxWidth: isPopover ? 620 : .infinity,
             minHeight: isPopover ? nil : 620,
             maxHeight: isPopover ? nil : .infinity
         )
@@ -108,7 +113,7 @@ struct MenuBarContentView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Hardware effects")
                     .font(.headline)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 6)], spacing: 6) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                     ForEach(HardwareEffect.allCases.filter { $0 != .custom }, id: \.self) { effect in
                         activeButton(
                             effect.displayName,
@@ -124,7 +129,7 @@ struct MenuBarContentView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Presets")
                     .font(.headline)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 6)], spacing: 6) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                     ForEach(LightingSettings.presets, id: \.presetName) { preset in
                         activeButton(
                             preset.presetName,
@@ -141,6 +146,8 @@ struct MenuBarContentView: View {
 
     private var patternsPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
+            Text("Now playing: \(nowPlayingName)")
+                .font(.subheadline.weight(.semibold))
             if !model.inputMonitoringGranted && model.settings.pattern.pattern.isReactive {
                 HStack(alignment: .top) {
                     Text("Tip: grant Input Monitoring to trigger reactive lighting from live key presses. Patterns and hardware controls still work without it.")
@@ -150,21 +157,14 @@ struct MenuBarContentView: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Patterns")
-                    .font(.headline)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 6)], spacing: 6) {
-                    ForEach(SoftwarePattern.allCases, id: \.self) { pattern in
-                        activeButton(
-                            pattern.displayName,
-                            active: model.settings.softwarePatternEnabled && model.settings.pattern.pattern == pattern
-                        ) {
-                            model.setSoftwarePattern(pattern)
-                        }
-                    }
-                }
-            }
-            .glowCard()
+            patternGroup(
+                title: "When you press a key",
+                patterns: SoftwarePattern.allCases.filter(\.isReactive)
+            )
+            patternGroup(
+                title: "Runs by itself",
+                patterns: SoftwarePattern.allCases.filter { !$0.isReactive }
+            )
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Pattern controls")
@@ -210,16 +210,61 @@ struct MenuBarContentView: View {
         }
     }
 
+    private var nowPlayingName: String {
+        if model.settings.softwarePatternEnabled {
+            return model.settings.pattern.pattern.displayName
+        }
+        return model.settings.hardwareEffect.displayName
+    }
+
+    private func patternGroup(title: String, patterns: [SoftwarePattern]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.headline)
+            ForEach(patterns, id: \.self) { pattern in
+                let active = model.settings.softwarePatternEnabled && model.settings.pattern.pattern == pattern
+                Button {
+                    model.setSoftwarePattern(pattern)
+                } label: {
+                    HStack(alignment: .center, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(pattern.displayName)
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            Text(pattern.summary)
+                                .font(.caption)
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 8)
+                        if active {
+                            Text("ON")
+                                .font(.caption.weight(.bold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.accentColor.opacity(0.2), in: Capsule())
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .padding(8)
+                .background(active ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
+        .glowCard()
+    }
+
     @ViewBuilder
     private func activeButton(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
         if active {
             Button(title, action: action)
                 .buttonStyle(.borderedProminent)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 28)
         } else {
             Button(title, action: action)
                 .buttonStyle(.bordered)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 28)
         }
     }
 }

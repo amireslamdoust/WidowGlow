@@ -45,28 +45,31 @@ public enum TUIRenderer {
         var lines: [String] = []
         lines.append(contentsOf: headerLines(snapshot: snapshot, width: width))
         if height >= 16 {
-            lines.append(contentsOf: previewLines(
-                snapshot: snapshot,
-                width: width,
-                compact: width < 100,
-                tall: height >= 32
-            ))
+            if height >= 28 {
+                lines.append(blank(width))
+            }
+            lines.append(sectionTitle("Keyboard", width: width))
+            lines.append(contentsOf: keyboardRows(snapshot: snapshot, width: width))
         }
-        let remaining = max(3, height - lines.count - 1)
-        lines.append(contentsOf: panelLines(snapshot: snapshot, width: width, remaining: remaining))
-        while lines.count < height - 1 {
-            lines.append(String(repeating: " ", count: width))
+        if height >= 28 {
+            lines.append(blank(width))
         }
-        if lines.count > height - 1 {
-            lines = Array(lines.prefix(height - 1))
+        let remaining = max(4, height - lines.count - 2)
+        lines.append(contentsOf: bodyLines(snapshot: snapshot, width: width, remaining: remaining))
+        while lines.count < height - 2 {
+            lines.append(blank(width))
         }
-        lines.append(clipVisible(footer(width: width), width: width))
-        return lines.map { clipVisible($0, width: width) }
+        if lines.count > height - 2 {
+            lines = Array(lines.prefix(height - 2))
+        }
+        lines.append(statusLine(snapshot: snapshot, width: width))
+        lines.append(footer(width: width))
+        return lines.map { paint($0, width: width) }
     }
 
     public static func frame(for snapshot: TUISnapshot, previous: [String]?) -> String {
         let lines = lines(for: snapshot)
-        var output = ""
+        var output = Theme.base
         for (index, line) in lines.enumerated() {
             if let previous, index < previous.count, previous[index] == line {
                 continue
@@ -81,227 +84,287 @@ public enum TUIRenderer {
     }
 
     private static func headerLines(snapshot: TUISnapshot, width: Int) -> [String] {
-        let title = ANSI.bold + ANSI.white + "WidowGlow" + ANSI.reset + ANSI.muted + "  BlackWidow V3" + ANSI.reset
-        let badge: String
-        if snapshot.connected {
-            badge = ANSI.emerald + (snapshot.width >= 70 ? "Connected  \(snapshot.brightness)%" : "On") + ANSI.reset
-        } else {
-            badge = ANSI.amber + (snapshot.width >= 70 ? "Disconnected" : "Offln") + ANSI.reset
-        }
-        let titleLine = padBetween(left: title, right: badge, width: width)
+        let title = Theme.title + "WidowGlow" + Theme.muted + "  BlackWidow V3"
+        let badge = snapshot.connected
+            ? Theme.good + (width >= 70 ? "Connected" : "On")
+            : Theme.warn + (width >= 70 ? "Disconnected" : "No keyboard")
+        let now = Theme.label + "Now playing: " + Theme.title + nowPlaying(snapshot)
         return [
-            clipVisible(titleLine, width: width),
-            clipVisible(tabPills(tab: snapshot.tab), width: width)
+            padBetween(left: title, right: badge, width: width),
+            now,
+            tabPills(tab: snapshot.tab)
         ]
+    }
+
+    private static func nowPlaying(_ snapshot: TUISnapshot) -> String {
+        if snapshot.sessionOff || (!snapshot.settings.softwarePatternEnabled && snapshot.settings.hardwareEffect == .off) {
+            return "Off"
+        }
+        if snapshot.settings.softwarePatternEnabled {
+            return snapshot.settings.pattern.pattern.displayName
+        }
+        return snapshot.settings.hardwareEffect.displayName
     }
 
     private static func tabPills(tab: Int) -> String {
         let names = ["1 Lighting", "2 Patterns", "3 Diagnostics"]
         return names.enumerated().map { index, name in
-            if index == tab {
-                return ANSI.cyan + ANSI.bold + "[\(name)]" + ANSI.reset
-            }
-            return ANSI.muted + " \(name) " + ANSI.reset
+            index == tab ? Theme.tabOn + " \(name) " : Theme.muted + " \(name) "
         }.joined(separator: " ")
     }
 
-    private static func previewLines(snapshot: TUISnapshot, width: Int, compact: Bool, tall: Bool) -> [String] {
-        var lines = [clipVisible(ANSI.muted + "Keyboard" + ANSI.reset, width: width)]
-        let rows = keyboardRows(
-            preview: snapshot.preview,
-            width: width,
-            compact: compact,
-            tall: tall,
-            sessionOff: snapshot.sessionOff
-        )
-        lines.append(contentsOf: rows)
-        return lines
-    }
-
-    private static func keyboardRows(preview: KeyboardMatrix, width: Int, compact: Bool, tall: Bool, sessionOff: Bool) -> [String] {
-        let layout: [[(label: String, short: String, row: Int, col: Int, units: Int)]] = [
-            [("Esc", "Es", 0, 1, 1), ("F1", "F1", 0, 3, 1), ("F2", "F2", 0, 4, 1), ("F3", "F3", 0, 5, 1), ("F4", "F4", 0, 6, 1), ("F5", "F5", 0, 7, 1), ("F6", "F6", 0, 8, 1), ("F7", "F7", 0, 9, 1), ("F8", "F8", 0, 10, 1), ("F9", "F9", 0, 11, 1), ("F10", "10", 0, 12, 1), ("F11", "11", 0, 13, 1), ("F12", "12", 0, 14, 1), ("Prt", "Pr", 0, 15, 1), ("Scr", "Sc", 0, 16, 1), ("Pse", "Pa", 0, 17, 1)],
-            [("`", "`", 1, 1, 1), ("1", "1", 1, 2, 1), ("2", "2", 1, 3, 1), ("3", "3", 1, 4, 1), ("4", "4", 1, 5, 1), ("5", "5", 1, 6, 1), ("6", "6", 1, 7, 1), ("7", "7", 1, 8, 1), ("8", "8", 1, 9, 1), ("9", "9", 1, 10, 1), ("0", "0", 1, 11, 1), ("-", "-", 1, 12, 1), ("=", "=", 1, 13, 1), ("Bksp", "Bk", 1, 14, 2), ("Ins", "In", 1, 15, 1), ("Home", "Hm", 1, 16, 1), ("PgUp", "PU", 1, 17, 1)],
-            [("Tab", "Tb", 2, 1, 2), ("Q", "Q", 2, 2, 1), ("W", "W", 2, 3, 1), ("E", "E", 2, 4, 1), ("R", "R", 2, 5, 1), ("T", "T", 2, 6, 1), ("Y", "Y", 2, 7, 1), ("U", "U", 2, 8, 1), ("I", "I", 2, 9, 1), ("O", "O", 2, 10, 1), ("P", "P", 2, 11, 1), ("[", "[", 2, 12, 1), ("]", "]", 2, 13, 1), ("\\", "\\", 2, 14, 1), ("Del", "Dl", 2, 15, 1), ("End", "En", 2, 16, 1), ("PgDn", "PD", 2, 17, 1)],
-            [("Caps", "Cp", 3, 1, 2), ("A", "A", 3, 2, 1), ("S", "S", 3, 3, 1), ("D", "D", 3, 4, 1), ("F", "F", 3, 5, 1), ("G", "G", 3, 6, 1), ("H", "H", 3, 7, 1), ("J", "J", 3, 8, 1), ("K", "K", 3, 9, 1), ("L", "L", 3, 10, 1), (";", ";", 3, 11, 1), ("'", "'", 3, 12, 1), ("Enter", "En", 3, 14, 2)],
-            [("Shift", "Sh", 4, 1, 2), ("Z", "Z", 4, 3, 1), ("X", "X", 4, 4, 1), ("C", "C", 4, 5, 1), ("V", "V", 4, 6, 1), ("B", "B", 4, 7, 1), ("N", "N", 4, 8, 1), ("M", "M", 4, 9, 1), (",", ",", 4, 10, 1), (".", ".", 4, 11, 1), ("/", "/", 4, 12, 1), ("Shift", "Sh", 4, 14, 2), ("Up", "Up", 4, 16, 1)],
-            [("Ctrl", "Ct", 5, 1, 1), ("Opt", "Op", 5, 2, 1), ("Cmd", "Cm", 5, 3, 1), ("Space", "Space", 5, 7, 6), ("Cmd", "Cm", 5, 11, 1), ("Fn", "Fn", 5, 12, 1), ("Left", "Lt", 5, 15, 1), ("Down", "Dn", 5, 16, 1), ("Right", "Rt", 5, 17, 1)]
-        ]
-        let numpad: [[(label: String, short: String, row: Int, col: Int, units: Int)]] = [
-            [("Nm", "Nm", 1, 18, 1), ("N/", "N/", 1, 19, 1), ("N*", "N*", 1, 20, 1), ("N-", "N-", 1, 21, 1)],
-            [("N7", "N7", 2, 18, 1), ("N8", "N8", 2, 19, 1), ("N9", "N9", 2, 20, 1), ("N+", "N+", 2, 21, 1)],
-            [("N4", "N4", 3, 18, 1), ("N5", "N5", 3, 19, 1), ("N6", "N6", 3, 20, 1), ("N+", "N+", 3, 21, 1)],
-            [("N1", "N1", 4, 18, 1), ("N2", "N2", 4, 19, 1), ("N3", "N3", 4, 20, 1), ("Nt", "Nt", 4, 21, 1)],
-            [("N0", "N0", 5, 18, 2), ("N.", "N.", 5, 20, 1), ("Nt", "Nt", 5, 21, 1)]
-        ]
-
-        let unit = compact ? 2 : 3
-        let showNumpad = width >= 118
-        var lines: [String] = []
-        for (index, row) in layout.enumerated() {
-            var keys = row
-            if showNumpad && index > 0 && index - 1 < numpad.count {
-                keys += numpad[index - 1]
-            }
-            let labelLine = renderKeyRow(keys, preview: preview, unit: unit, compact: compact, sessionOff: sessionOff, width: width)
-            if tall {
-                lines.append(renderKeyEdge(keys, preview: preview, unit: unit, sessionOff: sessionOff, width: width, top: true))
-            }
-            lines.append(labelLine)
-            if tall {
-                lines.append(renderKeyEdge(keys, preview: preview, unit: unit, sessionOff: sessionOff, width: width, top: false))
-            }
+    private static func keyboardRows(snapshot: TUISnapshot, width: Int) -> [String] {
+        let compact = width < 110
+        return KeyboardVisualLayout.rows.map { row in
+            renderKeyRow(row, preview: snapshot.preview, compact: compact, sessionOff: snapshot.sessionOff, width: width)
         }
-        return lines
     }
 
     private static func renderKeyRow(
-        _ keys: [(label: String, short: String, row: Int, col: Int, units: Int)],
+        _ keys: [VisualKey],
         preview: KeyboardMatrix,
-        unit: Int,
         compact: Bool,
         sessionOff: Bool,
         width: Int
     ) -> String {
-        var line = ""
+        let usable = max(20, width)
+        var line = Theme.base
+        var cursor = 0.0
+        var written = 0
         for key in keys {
-            let color = sessionOff ? RGBColor.black : preview[key.row, key.col]
-            let cellWidth = max(unit, key.units * unit)
-            let label = compact ? key.short : key.label
-            let padded = padCenter(fitted(label, width: cellWidth), width: cellWidth)
-            let fg = contrastingForeground(color)
-            line += ANSI.bg(color.r, color.g, color.b) + fg + padded + ANSI.reset + " "
+            let start = Int((cursor / KeyboardVisualLayout.totalUnits * Double(usable)).rounded())
+            cursor += key.units
+            let end = Int((cursor / KeyboardVisualLayout.totalUnits * Double(usable)).rounded())
+            if start > written {
+                line += String(repeating: " ", count: start - written)
+                written = start
+            }
+            let cellWidth = max(1, end - start - (key.row == nil ? 0 : 1))
+            if let row = key.row, let col = key.col {
+                let color = sessionOff ? RGBColor.black : preview[row, col]
+                let preferred = (compact || cellWidth < key.label.count) ? key.shortLabel : key.label
+                let label = preferred.count <= cellWidth ? preferred : String(preferred.prefix(cellWidth))
+                let padded = padCenter(label, width: cellWidth)
+                line += ANSI.bg(color.r, color.g, color.b) + contrastingForeground(color) + padded + Theme.base
+                written += cellWidth
+                if written < end {
+                    line += " "
+                    written += 1
+                }
+            } else {
+                let gap = max(0, end - written)
+                line += String(repeating: " ", count: gap)
+                written += gap
+            }
         }
-        return clipVisible(line, width: width)
+        return line
     }
 
-    private static func renderKeyEdge(
-        _ keys: [(label: String, short: String, row: Int, col: Int, units: Int)],
-        preview: KeyboardMatrix,
-        unit: Int,
-        sessionOff: Bool,
-        width: Int,
-        top: Bool
-    ) -> String {
-        var line = ""
-        for key in keys {
-            let color = sessionOff ? RGBColor.black : preview[key.row, key.col]
-            let cellWidth = max(unit, key.units * unit)
-            let edge = (top ? "┌" : "└") + String(repeating: top ? "─" : "─", count: max(0, cellWidth - 2)) + (top ? "┐" : "┘")
-            line += ANSI.fg(color.r, color.g, color.b) + fitted(edge, width: cellWidth) + ANSI.reset + " "
+    private static func bodyLines(snapshot: TUISnapshot, width: Int, remaining: Int) -> [String] {
+        let wide = width >= 120
+        let listWidth = wide ? width - 44 : width
+        let settingsWidth = wide ? 41 : width
+        let settings = settingsLines(snapshot: snapshot, width: settingsWidth)
+        let listBudget = wide ? remaining : max(3, remaining - settings.count - 1)
+        let list = listLines(snapshot: snapshot, width: listWidth, remaining: listBudget)
+        if wide {
+            let count = max(list.count, settings.count)
+            var lines: [String] = []
+            for index in 0..<count {
+                let leftSource = index < list.count ? list[index] : ""
+                let left = padRightVisible(clipVisible(leftSource, width: listWidth), width: listWidth)
+                let right = index < settings.count ? settings[index] : ""
+                lines.append(left + Theme.muted + " │ " + Theme.base + right)
+            }
+            return Array(lines.prefix(remaining))
         }
-        return clipVisible(line, width: width)
+        var lines = Array(list.prefix(listBudget))
+        lines.append(blank(width))
+        lines.append(contentsOf: settings)
+        return Array(lines.prefix(remaining))
     }
 
-    private static func panelLines(snapshot: TUISnapshot, width: Int, remaining: Int) -> [String] {
-        let items = panelItems(snapshot: snapshot)
-        var lines: [String] = []
-        let titleWidth = min(22, max(12, width / 4))
-        let visible = max(1, remaining - 3)
-        let start = max(0, min(snapshot.selection - visible + 1, max(0, items.count - visible)))
-        let end = min(items.count, start + visible)
-        for index in start..<end {
-            let item = items[index]
-            let pointer = index == snapshot.selection ? ">" : " "
-            let mark = item.active ? "*" : " "
-            let title = padRight(item.title, width: titleWidth)
-            let row = "\(pointer)\(mark) \(title)  \(item.detail)"
-            let styled = index == snapshot.selection ? ANSI.bold + ANSI.white + row + ANSI.reset : row
-            lines.append(clipVisible(styled, width: width))
-        }
-        lines.append(clipVisible(controls(snapshot: snapshot), width: width))
-        lines.append(clipVisible(ANSI.muted + snapshot.message + ANSI.reset, width: width))
-        return lines
-    }
-
-    private struct PanelItem {
+    private struct ListRow {
+        var heading: String?
         var title: String
         var detail: String
         var active: Bool
+        var selectableIndex: Int?
     }
 
-    private static func panelItems(snapshot: TUISnapshot) -> [PanelItem] {
+    private static func listLines(snapshot: TUISnapshot, width: Int, remaining: Int) -> [String] {
+        let rows = listRows(snapshot: snapshot)
+        let title = snapshot.tab == 0 ? "Hardware effects" : (snapshot.tab == 1 ? "Patterns" : "Diagnostics")
+        var lines = [sectionTitle(title, width: width)]
+        let budget = max(1, remaining - 1)
+        let selectedRow = rows.firstIndex { $0.selectableIndex == snapshot.selection } ?? 0
+        let start = max(0, min(selectedRow - budget + 1, max(0, rows.count - budget)))
+        let end = min(rows.count, start + budget)
+        if rows.count > budget {
+            lines[0] = sectionTitle("\(title)  \(start + 1)-\(end) of \(rows.count)", width: width)
+        }
+        for row in rows[start..<end] {
+            if let heading = row.heading {
+                lines.append(Theme.heading + heading)
+                continue
+            }
+            let selected = row.selectableIndex == snapshot.selection
+            let on = row.active ? " ON" : ""
+            let text: String
+            if width >= 72 {
+                text = "\(on.isEmpty ? "   " : on) \(row.title)  \(row.detail)"
+            } else {
+                text = "\(on.isEmpty ? "   " : on) \(row.title)"
+            }
+            if selected {
+                lines.append(Theme.cursor + padRightVisible(text, width: width))
+            } else if row.active {
+                lines.append(Theme.on + padRightVisible(text, width: width))
+            } else {
+                lines.append(Theme.body + text)
+            }
+        }
+        return lines
+    }
+
+    private static func listRows(snapshot: TUISnapshot) -> [ListRow] {
         switch snapshot.tab {
         case 0:
-            return HardwareEffect.allCases.filter { $0 != .custom }.map { effect in
-                PanelItem(
+            return HardwareEffect.allCases.filter { $0 != .custom }.enumerated().map { index, effect in
+                ListRow(
+                    heading: nil,
                     title: effect.displayName,
-                    detail: hardwareDetail(effect),
+                    detail: effect.summary,
                     active: (!snapshot.settings.softwarePatternEnabled && snapshot.settings.hardwareEffect == effect)
-                        || (effect == .off && snapshot.sessionOff)
+                        || (effect == .off && snapshot.sessionOff),
+                    selectableIndex: index
                 )
             }
         case 1:
-            return SoftwarePattern.allCases.map { pattern in
-                PanelItem(
-                    title: pattern.displayName,
-                    detail: pattern.isReactive ? "Reactive software pattern" : "Animated software pattern",
-                    active: snapshot.settings.softwarePatternEnabled && snapshot.settings.pattern.pattern == pattern
-                )
+            var rows: [ListRow] = [
+                ListRow(heading: "When you press a key", title: "", detail: "", active: false, selectableIndex: nil)
+            ]
+            var index = 0
+            for pattern in SoftwarePattern.allCases where pattern.isReactive {
+                rows.append(patternRow(pattern, index: index, snapshot: snapshot))
+                index += 1
             }
+            rows.append(ListRow(heading: "Runs by itself", title: "", detail: "", active: false, selectableIndex: nil))
+            for pattern in SoftwarePattern.allCases where !pattern.isReactive {
+                rows.append(patternRow(pattern, index: index, snapshot: snapshot))
+                index += 1
+            }
+            return rows
         default:
+            let labels: [(String, String)] = [
+                ("Full Red", "Lights every key pure red so weak LEDs stand out."),
+                ("Full Green", "Lights every key pure green so weak LEDs stand out."),
+                ("Full Blue", "Lights every key pure blue so weak LEDs stand out."),
+                ("Full White", "Lights every key white so weak LEDs stand out."),
+                ("Off", "Turns every LED off for this diagnostic.")
+            ]
+            return labels.enumerated().map { index, item in
+                ListRow(heading: nil, title: item.0, detail: item.1, active: false, selectableIndex: index)
+            }
+        }
+    }
+
+    private static func patternRow(_ pattern: SoftwarePattern, index: Int, snapshot: TUISnapshot) -> ListRow {
+        ListRow(
+            heading: nil,
+            title: pattern.displayName,
+            detail: pattern.summary,
+            active: snapshot.settings.softwarePatternEnabled && snapshot.settings.pattern.pattern == pattern,
+            selectableIndex: index
+        )
+    }
+
+    public static func patternSelectionOrder() -> [SoftwarePattern] {
+        SoftwarePattern.allCases.filter(\.isReactive) + SoftwarePattern.allCases.filter { !$0.isReactive }
+    }
+
+    private static func settingsLines(snapshot: TUISnapshot, width: Int) -> [String] {
+        let barWidth = max(6, min(14, width - 24))
+        let base = snapshot.settings.pattern.baseColor
+        let accent = snapshot.settings.pattern.accentColor
+        if width < 46 {
             return [
-                PanelItem(title: "Full Red", detail: "Board diagnostic  #FF0000", active: false),
-                PanelItem(title: "Full Green", detail: "Board diagnostic  #00FF00", active: false),
-                PanelItem(title: "Full Blue", detail: "Board diagnostic  #0000FF", active: false),
-                PanelItem(title: "Full White", detail: "Board diagnostic  #FFFFFF", active: false),
-                PanelItem(title: "Off", detail: "Turn every LED off", active: false)
+                sectionTitle("Settings", width: width),
+                Theme.body + "Brightness " + bar(Double(snapshot.brightness) / 100.0, width: barWidth) + " \(snapshot.brightness)% [ ]",
+                Theme.body + "Speed " + bar(snapshot.settings.pattern.speed, width: barWidth) + String(format: " %.2f -+", snapshot.settings.pattern.speed),
+                Theme.body + "Base " + swatch(base) + " " + base.hexString + " b",
+                Theme.body + "Accent " + swatch(accent) + " " + accent.hexString + " a  r " + (snapshot.settings.pattern.rainbow ? "on" : "off")
             ]
         }
+        return [
+            sectionTitle("Settings", width: width),
+            Theme.body + "Brightness " + bar(Double(snapshot.brightness) / 100.0, width: barWidth) + " \(snapshot.brightness)%  [ ]",
+            Theme.body + "Speed      " + bar(snapshot.settings.pattern.speed, width: barWidth) + String(format: " %.2f  - +", snapshot.settings.pattern.speed),
+            Theme.body + "Base   " + swatch(base) + " \(base.hexString)  b",
+            Theme.body + "Accent " + swatch(accent) + " \(accent.hexString)  a",
+            Theme.muted + "Rainbow " + (snapshot.settings.pattern.rainbow ? "on" : "off") + "  r"
+        ]
     }
 
-    private static func hardwareDetail(_ effect: HardwareEffect) -> String {
-        switch effect {
-        case .off: return "Hardware LEDs off for this session"
-        case .static: return "Solid colour from the base swatch"
-        case .breathing: return "Hardware breathing effect"
-        case .spectrum: return "Hardware spectrum cycle"
-        case .wave: return "Original hardware rainbow wave"
-        case .reactive: return "Hardware reactive lighting"
-        case .starlight: return "Hardware starlight effect"
-        case .custom: return "Custom frame"
-        }
-    }
-
-    private static func controls(snapshot: TUISnapshot) -> String {
-        "Brightness \(snapshot.brightness)%   Speed \(String(format: "%.2f", snapshot.settings.pattern.speed))   Base \(snapshot.settings.pattern.baseColor.hexString)   Accent \(snapshot.settings.pattern.accentColor.hexString)"
+    private static func statusLine(snapshot: TUISnapshot, width: Int) -> String {
+        let text = snapshot.message.isEmpty
+            ? (snapshot.connected ? "Keyboard connected." : "No keyboard attached. The preview still shows the selected lighting.")
+            : snapshot.message
+        return Theme.muted + text
     }
 
     private static func footer(width: Int) -> String {
-        if width >= 130 {
-            return "Arrows move  Enter apply  Tab/1-3 tabs  [ ] brightness  -/+ speed  b/a colours  r rainbow  c reconnect  q quit"
+        if width >= 140 {
+            return Theme.help + "Arrows move   Enter apply   Tab or 1-3 tabs   [ ] brightness   - + speed   b base   a accent   r rainbow   c reconnect   q quit"
         }
-        if width >= 90 {
-            return "Arrows  Enter  Tab  [ ] bright  -/+ speed  c reconnect  q quit"
+        if width >= 100 {
+            return Theme.help + "Arrows  Enter  Tab  [ ] bright  -+ speed  b/a colours  c reconnect  q quit"
         }
-        return "Enter  Tab  c reconnect  q quit"
+        return Theme.help + "Enter apply  Tab tabs  [ ] bright  c reconnect  q quit"
     }
 
-    private static func fitted(_ text: String, width: Int) -> String {
-        if text.count <= width { return text }
-        return String(text.prefix(width))
+    private static func sectionTitle(_ text: String, width: Int) -> String {
+        Theme.heading + text
+    }
+
+    private static func blank(_ width: Int) -> String {
+        Theme.base + String(repeating: " ", count: width)
+    }
+
+    private static func bar(_ value: Double, width: Int) -> String {
+        let filled = Int((max(0, min(1, value)) * Double(width)).rounded())
+        return Theme.bar + String(repeating: "█", count: filled) + Theme.barEmpty + String(repeating: "░", count: max(0, width - filled)) + Theme.body
+    }
+
+    private static func swatch(_ color: RGBColor) -> String {
+        ANSI.bg(color.r, color.g, color.b) + "  " + Theme.base
     }
 
     private static func padCenter(_ text: String, width: Int) -> String {
-        let clipped = fitted(text, width: width)
+        let clipped = text.count <= width ? text : String(text.prefix(width))
         let pad = max(0, width - clipped.count)
         let left = pad / 2
         return String(repeating: " ", count: left) + clipped + String(repeating: " ", count: pad - left)
     }
 
-    private static func padRight(_ text: String, width: Int) -> String {
-        if text.count >= width { return String(text.prefix(width)) }
-        return text + String(repeating: " ", count: width - text.count)
+    private static func padRightVisible(_ text: String, width: Int) -> String {
+        let visible = visibleCount(text)
+        if visible >= width { return text }
+        return text + String(repeating: " ", count: width - visible)
     }
 
     private static func contrastingForeground(_ color: RGBColor) -> String {
         let luma = Int(color.r) * 3 + Int(color.g) * 4 + Int(color.b)
-        return luma > 420 ? ANSI.fg(12, 12, 16) : ANSI.white
+        return luma > 420 ? ANSI.fg(12, 12, 16) : ANSI.fg(245, 247, 250)
     }
 
     private static func padBetween(left: String, right: String, width: Int) -> String {
         let gap = max(1, width - visibleCount(left) - visibleCount(right))
         return left + String(repeating: " ", count: gap) + right
+    }
+
+    private static func paint(_ text: String, width: Int) -> String {
+        Theme.base + clipVisible(text, width: width) + Theme.base
     }
 
     static func clipVisible(_ text: String, width: Int) -> String {
@@ -319,6 +382,12 @@ public enum TUIRenderer {
                         index = text.index(after: index)
                         if ch.isLetter { break }
                     }
+                } else if index < text.endIndex && text[index] == "]" {
+                    while index < text.endIndex {
+                        let ch = text[index]
+                        index = text.index(after: index)
+                        if ch == "\u{0007}" { break }
+                    }
                 }
                 result += text[start..<index]
                 continue
@@ -330,9 +399,6 @@ public enum TUIRenderer {
         }
         if visible < width {
             result += String(repeating: " ", count: width - visible)
-        }
-        if text.contains("\u{001B}") {
-            result += ANSI.reset
         }
         return result
     }
@@ -358,4 +424,21 @@ public enum TUIRenderer {
         }
         return visible
     }
+}
+
+private enum Theme {
+    static let base = ANSI.bg(16, 18, 22) + ANSI.fg(230, 233, 238)
+    static let title = ANSI.bg(16, 18, 22) + ANSI.fg(245, 247, 250) + ANSI.bold
+    static let body = ANSI.bg(16, 18, 22) + ANSI.fg(220, 224, 230)
+    static let muted = ANSI.bg(16, 18, 22) + ANSI.fg(156, 164, 176)
+    static let heading = ANSI.bg(16, 18, 22) + ANSI.fg(120, 196, 214) + ANSI.bold
+    static let good = ANSI.bg(16, 18, 22) + ANSI.fg(92, 214, 146)
+    static let warn = ANSI.bg(16, 18, 22) + ANSI.fg(240, 186, 74)
+    static let tabOn = ANSI.bg(36, 78, 112) + ANSI.fg(245, 247, 250) + ANSI.bold
+    static let cursor = ANSI.bg(42, 74, 112) + ANSI.fg(255, 255, 255) + ANSI.bold
+    static let on = ANSI.bg(22, 48, 36) + ANSI.fg(120, 230, 160)
+    static let label = ANSI.bg(16, 18, 22) + ANSI.fg(156, 164, 176)
+    static let help = ANSI.bg(24, 28, 34) + ANSI.fg(196, 202, 212)
+    static let bar = ANSI.fg(94, 196, 220)
+    static let barEmpty = ANSI.fg(70, 78, 90)
 }

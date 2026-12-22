@@ -29,6 +29,7 @@ final class TUIAndLifecycleTests: XCTestCase {
                 }
                 XCTAssertTrue(lines[0].contains("WidowGlow") || TUIRenderer.visibleWidth(lines[0]) <= width)
                 XCTAssertTrue(lines.last?.contains("quit") == true || width < 40)
+                XCTAssertTrue(lines.contains(where: { $0.contains("Now playing:") }))
             }
         }
     }
