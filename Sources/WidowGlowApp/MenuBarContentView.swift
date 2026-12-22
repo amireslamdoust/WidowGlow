@@ -73,8 +73,7 @@ struct MenuBarContentView: View {
                 .lineLimit(model.connected ? 1 : 8)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            Button("Refresh") { model.refreshConnection() }
-            Button("Reconnect") { model.reconnectKeyboard() }
+            Button("Reconnect") { model.refreshConnection() }
             if isPopover {
                 Button("Open Window") { openWindow(id: "main") }
             }

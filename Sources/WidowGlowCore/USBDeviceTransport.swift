@@ -76,6 +76,9 @@ public final class USBDeviceTransport: HIDTransport {
     public func refresh() throws {
         lock.lock()
         defer { lock.unlock() }
+        if let handle, razer_usb_is_alive(handle) != 0 {
+            return
+        }
         closeLocked()
         try openLocked()
     }

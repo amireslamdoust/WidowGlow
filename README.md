@@ -7,7 +7,8 @@ The software talks to the keyboard through IOKit USB control requests (`IOUSBDev
 ## Features
 
 - Hardware effects: Off, Static, Breathing, Spectrum, Wave, Reactive, Starlight
-- Brightness control from 0–100%
+- Default lighting is the original hardware Wave effect
+- Brightness control from 0–100%; brightness 0 and Off are never restored at launch
 - Per-key 6×22 custom frames
 - Thirteen software patterns, including the flagship **Ripple Explosion** and **Reactive Burst**
 - Live 6×22 keyboard preview
@@ -95,7 +96,7 @@ On a universal build the release binary may also appear under `.build/apple/Prod
 swift run widowglow-cli tui
 ```
 
-The TUI uses POSIX `termios` raw mode and 24-bit ANSI colour. It draws a boxed header, a live 6×22 keyboard preview, and Lighting / Patterns / Diagnostics panels. If the keyboard is not attached, the TUI still opens with a disconnected badge so the preview can be tested.
+The TUI uses POSIX `termios` raw mode, the alternate screen, and 24-bit ANSI colour. It draws a title and connection header, a labelled keyboard preview with separated keycaps, and Lighting / Patterns / Diagnostics panels. Effect names and descriptions line up in columns. If the keyboard is not attached, the TUI still opens with a disconnected badge so the preview can be tested. The first launch selects Wave.
 
 - `Tab`, Left/Right, or `1`/`2`/`3` switches tabs
 - Up/Down moves the selection
@@ -107,7 +108,7 @@ The TUI uses POSIX `termios` raw mode and 24-bit ANSI colour. It draws a boxed h
 - `c` reconnects to the keyboard
 - `Q` or Esc quits
 
-The terminal is restored on exit and on `SIGINT` / `SIGTERM`.
+The terminal is restored on exit, `SIGINT`, `SIGTERM`, `SIGHUP`, and resize. Leaving the TUI, quitting the app, or ending a CLI pattern returns the keyboard to hardware Wave at a visible brightness. A helper process does the same if WidowGlow exits unexpectedly.
 
 ## Input Monitoring
 
@@ -123,7 +124,7 @@ If permission is not granted, hardware effects, per-key lighting, diagnostics, a
 
 The menu-bar panel shows:
 
-- Connection status, Refresh, and Open Window
+- Connection status, Reconnect, and Open Window
 - Brightness slider
 - Hardware effects
 - All thirteen software patterns
@@ -157,6 +158,9 @@ WidowGlow uses the 90-byte Razer USB control report:
 - Effects and brightness use transaction ID `0x3F`, command class `0x0F`
 - Brightness command `0x04`, size `0x03`, arguments `[0x01, 0x05, 0...255]`
 - Per-key rows use command `0x03`, size `0x47`, transaction ID `0x1F`, then custom-frame apply with transaction ID `0x3F`
+- Hardware Wave matches OpenRazer for BlackWidow V3: storage, backlight `0x05`, effect `0x04`, direction `0x01`, speed `0x28`
+- Wave is stored once in the keyboard's persistent store so a later unplug and replug comes up in Wave when WidowGlow is not running
+- While WidowGlow is running, a replug restores the effect or pattern selected in the current session
 
 ## Project layout
 

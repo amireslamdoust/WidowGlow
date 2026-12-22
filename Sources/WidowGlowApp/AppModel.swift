@@ -18,6 +18,7 @@ final class AppModel: ObservableObject {
 
     let controller: KeyboardController
     private var previewTimer: Timer?
+    private var watchdog: Process?
 
     init(controller: KeyboardController = KeyboardController()) {
         self.controller = controller
@@ -28,10 +29,15 @@ final class AppModel: ObservableObject {
                 self?.statusText = self?.controller.statusSummary() ?? ""
             }
         }
-        refreshConnection()
+        controller.onFrame = { [weak self] frame in
+            DispatchQueue.main.async {
+                self?.preview = frame
+            }
+        }
         applyPersistedLighting()
         startPreviewLoop()
         observeWakeAndQuit()
+        watchdog = ProcessGuard.startWatchdog()
     }
 
     var baseColorBinding: Binding<Color> {
@@ -65,15 +71,17 @@ final class AppModel: ObservableObject {
     }
 
     func refreshConnection() {
-        connected = controller.reconnect()
-        statusText = controller.statusSummary()
-        inputMonitoringGranted = controller.inputMonitoringGranted
-    }
-
-    func reconnectKeyboard() {
-        refreshConnection()
-        if connected {
-            lastMessage = "Keyboard reconnected and lighting restored."
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            let connected = self.controller.reconnect()
+            DispatchQueue.main.async {
+                self.connected = connected
+                self.statusText = self.controller.statusSummary()
+                self.inputMonitoringGranted = self.controller.inputMonitoringGranted
+                if connected {
+                    self.lastMessage = "Keyboard reconnected and lighting restored."
+                }
+            }
         }
     }
 
@@ -83,21 +91,34 @@ final class AppModel: ObservableObject {
     }
 
     func applyPersistedLighting() {
-        do {
-            try controller.setBrightness(percent: settings.brightnessPercent)
-            if settings.softwarePatternEnabled {
-                controller.startPattern(settings.pattern)
-            } else {
-                controller.stopPattern()
-                try controller.applyHardwareEffect(settings.hardwareEffect, color: settings.staticColor)
+        let settings = self.settings.sanitizedForLaunch()
+        self.settings = settings
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            do {
+                try self.controller.setBrightness(percent: max(settings.brightnessPercent, 1))
+                if settings.softwarePatternEnabled {
+                    self.controller.startPattern(settings.pattern)
+                } else {
+                    self.controller.stopPattern()
+                    try self.controller.applyHardwareEffect(settings.hardwareEffect, color: settings.staticColor)
+                }
+                DispatchQueue.main.async {
+                    self.lastMessage = ""
+                    self.connected = self.controller.isConnected
+                    self.statusText = self.controller.statusSummary()
+                    self.preview = self.controller.lastFrame
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.lastMessage = error.localizedDescription
+                    self.preview = self.controller.lastFrame
+                    self.connected = self.controller.isConnected
+                    self.statusText = self.controller.statusSummary()
+                }
             }
-            lastMessage = ""
-        } catch {
-            lastMessage = error.localizedDescription
-            preview = controller.renderPreview()
         }
-        connected = controller.isConnected
-        statusText = controller.statusSummary()
+        inputMonitoringGranted = controller.inputMonitoringGranted
     }
 
     func applyPreset(_ preset: LightingSettings) {
@@ -180,18 +201,11 @@ final class AppModel: ObservableObject {
     }
 
     private func startPreviewLoop() {
-        controller.onFrame = { [weak self] frame in
-            DispatchQueue.main.async {
-                self?.preview = frame
-            }
-        }
-        previewTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 20.0, repeats: true) { [weak self] _ in
+        previewTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 15.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
                 if self.settings.softwarePatternEnabled {
-                    self.preview = self.controller.lastFrame.cells.contains(where: { $0 != .black })
-                        ? self.controller.lastFrame
-                        : self.controller.renderPreview()
+                    self.preview = self.controller.lastFrame
                 }
             }
         }

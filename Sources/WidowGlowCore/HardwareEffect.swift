@@ -23,22 +23,22 @@ public enum HardwareEffect: String, CaseIterable, Sendable, Codable {
         }
     }
 
-    public func report(color: RGBColor, speed: UInt8 = 0x02) -> RazerReport {
+    public func report(color: RGBColor, speed: UInt8 = 0x02, store: UInt8 = RazerDeviceID.noStore) -> RazerReport {
         switch self {
         case .off:
-            return RazerCommandFactory.effectNone()
+            return RazerCommandFactory.effectNone(store: store)
         case .static:
-            return RazerCommandFactory.effectStatic(color)
+            return RazerCommandFactory.effectStatic(color, store: store)
         case .breathing:
-            return RazerCommandFactory.effectBreathing(color: color)
+            return RazerCommandFactory.effectBreathing(color: color, store: store)
         case .spectrum:
-            return RazerCommandFactory.effectSpectrum()
+            return RazerCommandFactory.effectSpectrum(store: store)
         case .wave:
-            return RazerCommandFactory.effectWave()
+            return RazerCommandFactory.effectWave(store: store)
         case .reactive:
-            return RazerCommandFactory.effectReactive(speed: speed, color: color)
+            return RazerCommandFactory.effectReactive(speed: speed, color: color, store: store)
         case .starlight:
-            return RazerCommandFactory.effectStarlight(speed: min(speed, 3), color: color)
+            return RazerCommandFactory.effectStarlight(speed: min(speed, 3), color: color, store: store)
         case .custom:
             return RazerCommandFactory.applyCustomFrame()
         }

@@ -10,11 +10,11 @@ public struct LightingSettings: Equatable, Sendable, Codable {
 
     public init(
         brightnessPercent: Int = 100,
-        hardwareEffect: HardwareEffect = .spectrum,
+        hardwareEffect: HardwareEffect = .wave,
         staticColor: RGBColor = .red,
         pattern: PatternConfiguration = PatternConfiguration(),
         softwarePatternEnabled: Bool = false,
-        presetName: String = "Default"
+        presetName: String = "Wave"
     ) {
         self.brightnessPercent = min(100, max(0, brightnessPercent))
         self.hardwareEffect = hardwareEffect
@@ -25,10 +25,34 @@ public struct LightingSettings: Equatable, Sendable, Codable {
     }
 
     public var brightnessByte: UInt8 {
-        UInt8((Double(brightnessPercent) / 100.0 * 255.0).rounded())
+        UInt8((Double(max(brightnessPercent, 1)) / 100.0 * 255.0).rounded())
+    }
+
+    public func sanitizedForLaunch() -> LightingSettings {
+        var copy = self
+        if copy.brightnessPercent <= 0 {
+            copy.brightnessPercent = 100
+        }
+        if copy.hardwareEffect == .off && !copy.softwarePatternEnabled {
+            copy.hardwareEffect = .wave
+            copy.presetName = copy.presetName == "Default" ? "Wave" : copy.presetName
+        }
+        return copy
+    }
+
+    public func sanitizedForSave() -> LightingSettings {
+        var copy = self
+        if copy.hardwareEffect == .off && !copy.softwarePatternEnabled {
+            copy.hardwareEffect = .wave
+        }
+        if copy.brightnessPercent <= 0 {
+            copy.brightnessPercent = 100
+        }
+        return copy
     }
 
     public static let presets: [LightingSettings] = [
+        LightingSettings(brightnessPercent: 100, hardwareEffect: .wave, softwarePatternEnabled: false, presetName: "Wave"),
         LightingSettings(brightnessPercent: 100, hardwareEffect: .spectrum, softwarePatternEnabled: false, presetName: "Spectrum"),
         LightingSettings(brightnessPercent: 100, hardwareEffect: .static, staticColor: .red, softwarePatternEnabled: false, presetName: "Static Red"),
         LightingSettings(
@@ -59,23 +83,52 @@ public struct LightingSettings: Equatable, Sendable, Codable {
 
 public final class SettingsStore {
     public static let shared = SettingsStore()
+    public static let currentVersion = 2
     private let defaults: UserDefaults
     private let key = "WidowGlow.LightingSettings"
+    private let versionKey = "WidowGlow.LightingSettingsVersion"
+    private let waveStoredKey = "WidowGlow.PersistentWaveStored"
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
     }
 
     public func load() -> LightingSettings {
+        migrateIfNeeded()
         guard let data = defaults.data(forKey: key) else {
             return LightingSettings()
         }
-        return (try? JSONDecoder().decode(LightingSettings.self, from: data)) ?? LightingSettings()
+        let decoded = (try? JSONDecoder().decode(LightingSettings.self, from: data)) ?? LightingSettings()
+        return decoded.sanitizedForLaunch()
     }
 
     public func save(_ settings: LightingSettings) {
-        if let data = try? JSONEncoder().encode(settings) {
+        let stored = settings.sanitizedForSave()
+        if let data = try? JSONEncoder().encode(stored) {
             defaults.set(data, forKey: key)
+            defaults.set(Self.currentVersion, forKey: versionKey)
+        }
+    }
+
+    public var persistentWaveStored: Bool {
+        get { defaults.bool(forKey: waveStoredKey) }
+        set { defaults.set(newValue, forKey: waveStoredKey) }
+    }
+
+    private func migrateIfNeeded() {
+        let version = defaults.integer(forKey: versionKey)
+        guard version < Self.currentVersion else { return }
+        if let data = defaults.data(forKey: key),
+           var decoded = try? JSONDecoder().decode(LightingSettings.self, from: data) {
+            decoded.hardwareEffect = .wave
+            decoded.softwarePatternEnabled = false
+            decoded.presetName = "Wave"
+            if decoded.brightnessPercent <= 0 {
+                decoded.brightnessPercent = 100
+            }
+            save(decoded)
+        } else {
+            defaults.set(Self.currentVersion, forKey: versionKey)
         }
     }
 }

@@ -19,14 +19,14 @@ final class TerminalRaw {
         raw.c_cc.16 = 0 // VMIN
         raw.c_cc.17 = 1 // VTIME: 100 ms
         tcsetattr(fd, TCSAFLUSH, &raw)
-        writeAll("\u{001B}[?1049h\u{001B}[?25l\u{001B}[2J\u{001B}[H")
+        writeAll("\u{001B}[?1049h\u{001B}[?25l\u{001B}[2J\u{001B}[H\u{001B}[?7l")
         active = true
     }
 
     func restore() {
         guard active else { return }
         tcsetattr(fd, TCSAFLUSH, &original)
-        writeAll("\u{001B}[0m\u{001B}[?1049l\u{001B}[?25h")
+        writeAll("\u{001B}[0m\u{001B}[?7h\u{001B}[?1049l\u{001B}[?25h")
         active = false
     }
 

@@ -121,7 +121,7 @@ final class PatternAndDiagnosticsTests: XCTestCase {
         try controller.applyHardwareEffect(.static, color: .white)
         XCTAssertEqual(mock.sent[0].commandID, 0x04)
         XCTAssertEqual(mock.sent[0].argument(2), 255)
-        XCTAssertEqual(mock.sent[1].argument(2), 0x01)
+        XCTAssertEqual(mock.sent.last?.argument(2), 0x01)
     }
 
     func testDisconnectPreservesDesiredHardwareState() throws {
@@ -151,8 +151,8 @@ final class PatternAndDiagnosticsTests: XCTestCase {
         mock.connected = true
         XCTAssertTrue(controller.reconnect())
         XCTAssertTrue(controller.isConnected)
-        XCTAssertEqual(mock.sent.first?.commandID, 0x04)
-        XCTAssertEqual(mock.sent.first?.argument(2), UInt8((70.0 / 100.0 * 255.0).rounded()))
+        XCTAssertEqual(controller.desiredLighting, .hardware(effect: .spectrum, color: .red, speed: 2))
+        XCTAssertTrue(mock.sent.contains(where: { $0.commandID == 0x04 }))
         XCTAssertEqual(mock.sent.last?.argument(2), 0x03)
     }
 
@@ -172,17 +172,109 @@ final class PatternAndDiagnosticsTests: XCTestCase {
         controller.stopPattern()
     }
 
-    func testQuitLeavesStaticBaseColourInsteadOfBlankFrame() throws {
+    func testPatternEngineConcurrentRenderAndKeyPresses() {
+        let engine = PatternEngine(configuration: PatternConfiguration(pattern: .reactiveBurst))
+        DispatchQueue.concurrentPerform(iterations: 8) { worker in
+            for step in 0..<400 {
+                if worker % 2 == 0 {
+                    engine.registerKeyPress(row: step % 6, col: step % 22, at: Double(step) * 0.01)
+                    engine.updateConfiguration(PatternConfiguration(pattern: .rippleExplosion, speed: 0.4))
+                } else {
+                    _ = engine.render(at: Double(step) * 0.01)
+                }
+            }
+        }
+    }
+
+    func testQuitLeavesHardwareWaveInsteadOfBlankFrame() throws {
         let mock = MockHIDTransport()
         let controller = KeyboardController(transport: mock, enableDeviceMonitoring: false)
         controller.startPattern(PatternConfiguration(pattern: .reactiveBurst, baseColor: .red, accentColor: .white))
         Thread.sleep(forTimeInterval: 0.08)
         mock.sent.removeAll()
         controller.prepareForQuit()
-        XCTAssertEqual(mock.sent.last?.argument(2), 0x01)
-        XCTAssertEqual(mock.sent.last?.argument(6), 255)
-        XCTAssertEqual(mock.sent.last?.argument(7), 0)
-        XCTAssertEqual(mock.sent.last?.argument(8), 0)
-        XCTAssertFalse(mock.sent.contains(where: { $0.commandID == 0x03 && $0.argument(5) == 0 && $0.argument(6) == 0 && $0.argument(7) == 0 && $0.argument(2) == 0 }))
+        XCTAssertEqual(mock.sent.last?.argument(2), 0x04)
+        XCTAssertEqual(mock.sent.last?.argument(3), 0x01)
+        XCTAssertEqual(mock.sent.last?.argument(4), 0x28)
+        XCTAssertFalse(mock.sent.contains(where: { $0.commandID == 0x03 && $0.argument(5) == 0 && $0.argument(6) == 0 && $0.argument(7) == 0 }))
+    }
+
+    func testDisconnectedStatusDoesNotNotifyInALoop() {
+        let mock = MockHIDTransport(connected: false)
+        let controller = KeyboardController(transport: mock, enableDeviceMonitoring: false)
+        var notifications = 0
+        controller.onConnectionChange = { _ in
+            notifications += 1
+            _ = controller.statusSummary()
+        }
+        XCTAssertFalse(controller.refresh())
+        _ = controller.statusSummary()
+        _ = controller.statusSummary()
+        XCTAssertEqual(notifications, 1)
+        XCTAssertFalse(controller.isConnected)
+    }
+
+    func testConnectionNotificationsOnlyOnTransitions() throws {
+        let mock = MockHIDTransport()
+        let controller = KeyboardController(transport: mock, enableDeviceMonitoring: false)
+        var notifications: [Bool] = []
+        controller.onConnectionChange = { notifications.append($0) }
+        try controller.setBrightness(percent: 80)
+        try controller.applyHardwareEffect(.wave, color: .red)
+        try controller.applyHardwareEffect(.spectrum, color: .red)
+        XCTAssertEqual(notifications, [true])
+        mock.failNextSends = 1
+        XCTAssertThrowsError(try controller.applyHardwareEffect(.static, color: .red))
+        XCTAssertEqual(notifications, [true, false])
+    }
+
+    func testCustomFrameWritesAllRowsBeforeApply() throws {
+        let mock = MockHIDTransport()
+        let controller = KeyboardController(transport: mock, enableDeviceMonitoring: false)
+        try controller.applyMatrix(LEDDiagnostics.fullBoard(.blue))
+        let commands = mock.sent.map(\.commandID)
+        XCTAssertEqual(Array(commands.suffix(7)), [0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x02])
+        XCTAssertEqual(mock.sent.last?.argument(2), 0x08)
+    }
+
+    func testStoredWavePacketMatchesOpenRazerBlackWidowV3() {
+        let report = RazerCommandFactory.storedWave()
+        XCTAssertEqual(report.transactionID, 0x3F)
+        XCTAssertEqual(report.dataSize, 0x06)
+        XCTAssertEqual(report.commandClass, 0x0F)
+        XCTAssertEqual(report.commandID, 0x02)
+        XCTAssertEqual(report.argument(0), 0x01)
+        XCTAssertEqual(report.argument(1), 0x05)
+        XCTAssertEqual(report.argument(2), 0x04)
+        XCTAssertEqual(report.argument(3), 0x01)
+        XCTAssertEqual(report.argument(4), 0x28)
+        XCTAssertEqual(report.argument(5), 0x00)
+        XCTAssertTrue(report.isCRCValid)
+    }
+
+    func testSettingsMigrationMovesBrokenSavesToWave() {
+        let defaults = UserDefaults(suiteName: "WidowGlowTests.Migration.\(UUID().uuidString)")!
+        let store = SettingsStore(defaults: defaults)
+        let old = LightingSettings(brightnessPercent: 0, hardwareEffect: .spectrum, softwarePatternEnabled: false, presetName: "Default")
+        defaults.set(try! JSONEncoder().encode(old), forKey: "WidowGlow.LightingSettings")
+        let loaded = store.load()
+        XCTAssertEqual(loaded.hardwareEffect, .wave)
+        XCTAssertFalse(loaded.softwarePatternEnabled)
+        XCTAssertEqual(loaded.brightnessPercent, 100)
+    }
+
+    func testOffAndZeroBrightnessAreNotRestored() {
+        let defaults = UserDefaults(suiteName: "WidowGlowTests.Off.\(UUID().uuidString)")!
+        let store = SettingsStore(defaults: defaults)
+        store.save(LightingSettings(brightnessPercent: 0, hardwareEffect: .off, softwarePatternEnabled: false, presetName: "Off"))
+        let loaded = store.load()
+        XCTAssertEqual(loaded.hardwareEffect, .wave)
+        XCTAssertEqual(loaded.brightnessPercent, 100)
+        XCTAssertNotEqual(loaded.hardwareEffect, .off)
+    }
+
+    func testDefaultSettingsStartOnWave() {
+        XCTAssertEqual(LightingSettings().hardwareEffect, .wave)
+        XCTAssertFalse(LightingSettings().softwarePatternEnabled)
     }
 }
