@@ -300,11 +300,25 @@ public enum TUIRenderer {
         let barWidth = compact ? 6 : max(6, min(10, width - 28))
         let base = snapshot.settings.pattern.baseColor
         let accent = snapshot.settings.pattern.accentColor
+        let staticColor = snapshot.settings.staticColor
         let rainbow = snapshot.settings.pattern.rainbow ? "on" : "off"
+        let lighting = snapshot.tab == 0
         if compact {
+            let colourLine = lighting
+                ? Theme.body + "Static " + swatch(staticColor) + " \(staticColor.hexString)   key b   Rainbow \(rainbow)   key r"
+                : Theme.body + "Base " + swatch(base) + " \(base.hexString)   key b   Accent " + swatch(accent) + " \(accent.hexString)   key a   Rainbow \(rainbow)   key r"
             return [
                 Theme.body + "Brightness " + bar(Double(snapshot.brightness) / 100.0, width: barWidth) + " \(snapshot.brightness)%   keys [ ]   Speed " + bar(snapshot.settings.pattern.speed, width: 4) + String(format: " %.2f   keys - +", snapshot.settings.pattern.speed),
-                Theme.body + "Base " + swatch(base) + " \(base.hexString)   key b   Accent " + swatch(accent) + " \(accent.hexString)   key a   Rainbow \(rainbow)   key r"
+                colourLine
+            ]
+        }
+        if lighting {
+            return [
+                sectionTitle("Settings", width: width),
+                Theme.body + "Brightness " + bar(Double(snapshot.brightness) / 100.0, width: barWidth) + " \(snapshot.brightness)%   keys [ ]",
+                Theme.body + "Speed      " + bar(snapshot.settings.pattern.speed, width: barWidth) + String(format: " %.2f   keys - +", snapshot.settings.pattern.speed),
+                Theme.body + "Static " + swatch(staticColor) + " \(staticColor.hexString)   key b",
+                Theme.body + "Rainbow \(rainbow)   key r"
             ]
         }
         return [
@@ -339,12 +353,15 @@ public enum TUIRenderer {
 
     private static func footer(width: Int) -> String {
         if width >= 140 {
-            return Theme.help + "Arrows move   Enter apply   Tab or 1-3 tabs   [ ] brightness   - + speed   b base   a accent   r rainbow   c reconnect   q quit"
+            return Theme.help + "Arrows move   Enter apply   Tab or 1-3 tabs   [ ] brightness   - + speed   b static or base   a accent   r rainbow   c reconnect   q quit"
         }
         if width >= 100 {
-            return Theme.help + "Arrows  Enter  Tab  [ ] bright  -+ speed  b/a colours  c reconnect  q quit"
+            return Theme.help + "Arrows  Enter  Tab  [ ] bright  -+ speed  b colour  a accent  c reconnect  q quit"
         }
-        return Theme.help + "Enter apply  Tab tabs  [ ] bright  c reconnect  q quit"
+        if width >= 72 {
+            return Theme.help + "Enter apply  Tab tabs  b colour  [ ] bright  c reconnect  q quit"
+        }
+        return Theme.help + "Enter  Tab  b colour  q quit"
     }
 
     private static func sectionTitle(_ text: String, width: Int) -> String {

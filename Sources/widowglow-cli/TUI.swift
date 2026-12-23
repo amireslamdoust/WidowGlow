@@ -16,11 +16,6 @@ final class WidowGlowTUI {
     private var lastDraw = Date.distantPast
     private var dirty = true
     private var watchdog: Process?
-    private let palette: [RGBColor] = [
-        .red, .green, .blue, .cyan, .magenta, .yellow, .white, .orange,
-        RGBColor(r: 255, g: 64, b: 160), RGBColor(r: 80, g: 160, b: 255)
-    ]
-
     init(controller: KeyboardController) {
         self.controller = controller
         self.settings = SettingsStore.shared.load()
@@ -150,11 +145,16 @@ final class WidowGlowTUI {
         case UInt8(ascii: "c"), UInt8(ascii: "C"):
             retryConnection()
         case UInt8(ascii: "b"), UInt8(ascii: "B"):
-            settings.pattern.baseColor = nextColor(after: settings.pattern.baseColor)
-            settings.staticColor = settings.pattern.baseColor
+            TUIColourControl.applyBaseKey(tab: tab, settings: &settings)
+            if tab == 0 {
+                selection = HardwareEffect.allCases.filter { $0 != .custom }.firstIndex(of: .static) ?? selection
+            }
             applyCurrent()
+            if tab == 0, controller.isConnected {
+                message = "Static · \(settings.staticColor.hexString)"
+            }
         case UInt8(ascii: "a"), UInt8(ascii: "A"):
-            settings.pattern.accentColor = nextColor(after: settings.pattern.accentColor)
+            settings.pattern.accentColor = TUIColourControl.nextColor(after: settings.pattern.accentColor)
             applyCurrent()
         case UInt8(ascii: "-"):
             settings.pattern.speed = max(0.05, settings.pattern.speed - 0.05)
@@ -165,13 +165,6 @@ final class WidowGlowTUI {
         default:
             break
         }
-    }
-
-    private func nextColor(after color: RGBColor) -> RGBColor {
-        if let index = palette.firstIndex(of: color) {
-            return palette[(index + 1) % palette.count]
-        }
-        return palette[0]
     }
 
     private func retryConnection() {
@@ -222,8 +215,7 @@ final class WidowGlowTUI {
         switch tab {
         case 0:
             let effects = HardwareEffect.allCases.filter { $0 != .custom }
-            settings.hardwareEffect = effects[selection]
-            settings.softwarePatternEnabled = false
+            settings.selectHardwareEffect(effects[selection])
             if settings.hardwareEffect == .off {
                 sessionOff = true
                 do {
@@ -241,8 +233,7 @@ final class WidowGlowTUI {
                 }
             }
         case 1:
-            settings.pattern.pattern = SoftwarePattern.allCases[selection]
-            settings.softwarePatternEnabled = true
+            settings.selectSoftwarePattern(SoftwarePattern.allCases[selection])
             applyCurrent()
             if controller.isConnected {
                 message = "Pattern · \(settings.pattern.pattern.displayName)"

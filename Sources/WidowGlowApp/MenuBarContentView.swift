@@ -107,6 +107,7 @@ struct MenuBarContentView: View {
                         .frame(width: 40, alignment: .trailing)
                 }
                 ColorPicker("Static colour", selection: model.staticColorBinding, supportsOpacity: false)
+                staticSwatches
             }
             .glowCard()
 
@@ -133,7 +134,7 @@ struct MenuBarContentView: View {
                     ForEach(LightingSettings.presets, id: \.presetName) { preset in
                         activeButton(
                             preset.presetName,
-                            active: model.settings.presetName == preset.presetName
+                            active: model.settings.matches(preset)
                         ) {
                             model.applyPreset(preset)
                         }
@@ -207,6 +208,42 @@ struct MenuBarContentView: View {
                 }
             }
             .glowCard()
+        }
+    }
+
+    private var staticSwatches: some View {
+        let colours: [(String, WidowGlowCore.RGBColor)] = [
+            ("Red", .red),
+            ("Orange", .orange),
+            ("Yellow", .yellow),
+            ("Green", .green),
+            ("Cyan", .cyan),
+            ("Blue", .blue),
+            ("Purple", WidowGlowCore.RGBColor(r: 160, g: 64, b: 255)),
+            ("Pink", WidowGlowCore.RGBColor(r: 255, g: 64, b: 160)),
+            ("White", .white)
+        ]
+        return HStack(spacing: 6) {
+            ForEach(colours, id: \.0) { name, colour in
+                Button {
+                    model.selectStaticColor(colour)
+                } label: {
+                    Circle()
+                        .fill(Color(colour))
+                        .frame(width: 18, height: 18)
+                        .overlay(
+                            Circle().stroke(
+                                model.settings.hardwareEffect == .static && !model.settings.softwarePatternEnabled && model.settings.staticColor == colour
+                                    ? Color.primary
+                                    : Color.primary.opacity(0.25),
+                                lineWidth: 2
+                            )
+                        )
+                }
+                .buttonStyle(.plain)
+                .help(name)
+                .accessibilityLabel(name)
+            }
         }
     }
 

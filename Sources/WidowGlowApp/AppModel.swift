@@ -19,6 +19,7 @@ final class AppModel: ObservableObject {
     let controller: KeyboardController
     private var previewTimer: Timer?
     private var watchdog: Process?
+    private var applyCoordinator: LightingApplyCoordinator?
 
     init(controller: KeyboardController = KeyboardController()) {
         self.controller = controller
@@ -36,6 +37,25 @@ final class AppModel: ObservableObject {
                 self.preview = frame
             }
         }
+        applyCoordinator = LightingApplyCoordinator(
+            apply: { [weak self] settings, sendBrightness in
+                guard let self else { return }
+                if sendBrightness {
+                    try self.controller.setBrightness(percent: max(settings.brightnessPercent, 1))
+                }
+                if settings.softwarePatternEnabled {
+                    self.controller.startPattern(settings.pattern)
+                } else {
+                    self.controller.stopPattern()
+                    try self.controller.applyHardwareEffect(settings.hardwareEffect, color: settings.staticColor)
+                }
+            },
+            completion: { [weak self] outcome in
+                DispatchQueue.main.async {
+                    self?.finishApply(outcome)
+                }
+            }
+        )
         refreshPreviewFrame()
         applyPersistedLighting()
         startPreviewLoop()
@@ -67,8 +87,7 @@ final class AppModel: ObservableObject {
         Binding(
             get: { Color(self.settings.staticColor) },
             set: { newValue in
-                self.settings.staticColor = WidowGlowCore.RGBColor(newValue)
-                self.persistAndApply()
+                self.selectStaticColor(WidowGlowCore.RGBColor(newValue))
             }
         )
     }
@@ -83,6 +102,7 @@ final class AppModel: ObservableObject {
                 self.inputMonitoringGranted = self.controller.inputMonitoringGranted
                 if connected {
                     self.lastMessage = "Keyboard reconnected and lighting restored."
+                    self.applyPersistedLighting(forceBrightness: true)
                 }
             }
         }
@@ -93,35 +113,29 @@ final class AppModel: ObservableObject {
         applyPersistedLighting()
     }
 
-    func applyPersistedLighting() {
+    func applyPersistedLighting(forceBrightness: Bool = false) {
         let settings = self.settings.sanitizedForLaunch()
         self.settings = settings
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self else { return }
-            do {
-                try self.controller.setBrightness(percent: max(settings.brightnessPercent, 1))
-                if settings.softwarePatternEnabled {
-                    self.controller.startPattern(settings.pattern)
-                } else {
-                    self.controller.stopPattern()
-                    try self.controller.applyHardwareEffect(settings.hardwareEffect, color: settings.staticColor)
-                }
-                DispatchQueue.main.async {
-                    self.lastMessage = ""
-                    self.connected = self.controller.isConnected
-                    self.statusText = self.controller.statusSummary()
-                    self.refreshPreviewFrame()
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    self.lastMessage = error.localizedDescription
-                    self.preview = self.controller.lastFrame
-                    self.connected = self.controller.isConnected
-                    self.statusText = self.controller.statusSummary()
-                }
-            }
-        }
+        applyCoordinator?.submit(settings, forceBrightness: forceBrightness)
         inputMonitoringGranted = controller.inputMonitoringGranted
+    }
+
+    func selectStaticColor(_ color: WidowGlowCore.RGBColor) {
+        settings.selectStaticColor(color)
+        persistAndApply()
+        refreshPreviewFrame(force: true)
+    }
+
+    private func finishApply(_ outcome: LightingApplyCoordinator.Outcome) {
+        guard outcome.settings == settings else { return }
+        connected = controller.isConnected
+        statusText = controller.statusSummary()
+        if let errorDescription = outcome.errorDescription {
+            lastMessage = errorDescription
+        } else {
+            lastMessage = ""
+        }
+        refreshPreviewFrame(force: true)
     }
 
     func applyPreset(_ preset: LightingSettings) {
@@ -130,14 +144,12 @@ final class AppModel: ObservableObject {
     }
 
     func setHardwareEffect(_ effect: HardwareEffect) {
-        settings.hardwareEffect = effect
-        settings.softwarePatternEnabled = false
+        settings.selectHardwareEffect(effect)
         persistAndApply()
     }
 
     func setSoftwarePattern(_ pattern: SoftwarePattern) {
-        settings.pattern.pattern = pattern
-        settings.softwarePatternEnabled = true
+        settings.selectSoftwarePattern(pattern)
         persistAndApply()
     }
 
@@ -215,8 +227,9 @@ final class AppModel: ObservableObject {
         refreshPreviewFrame()
     }
 
-    private func refreshPreviewFrame() {
+    private func refreshPreviewFrame(force: Bool = false) {
         guard previewSurfaceVisible else { return }
+        if !force && NSColorPanel.shared.isVisible { return }
         if settings.softwarePatternEnabled {
             preview = controller.lastFrame
             return
@@ -238,9 +251,9 @@ extension WidowGlowCore.RGBColor {
     init(_ color: Color) {
         let converted = NSColor(color).usingColorSpace(.sRGB) ?? NSColor.red
         self.init(
-            r: UInt8((converted.redComponent * 255).rounded()),
-            g: UInt8((converted.greenComponent * 255).rounded()),
-            b: UInt8((converted.blueComponent * 255).rounded())
+            red: Double(converted.redComponent),
+            green: Double(converted.greenComponent),
+            blue: Double(converted.blueComponent)
         )
     }
 }

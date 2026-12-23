@@ -40,6 +40,44 @@ public struct LightingSettings: Equatable, Sendable, Codable {
         return copy
     }
 
+    public mutating func selectStaticColor(_ color: RGBColor) {
+        staticColor = color
+        hardwareEffect = .static
+        softwarePatternEnabled = false
+        presetName = matchingPresetName ?? ""
+    }
+
+    public mutating func selectHardwareEffect(_ effect: HardwareEffect) {
+        hardwareEffect = effect
+        softwarePatternEnabled = false
+        presetName = matchingPresetName ?? ""
+    }
+
+    public mutating func selectSoftwarePattern(_ pattern: SoftwarePattern) {
+        self.pattern.pattern = pattern
+        softwarePatternEnabled = true
+        presetName = matchingPresetName ?? ""
+    }
+
+    public func matches(_ preset: LightingSettings) -> Bool {
+        guard softwarePatternEnabled == preset.softwarePatternEnabled else { return false }
+        if softwarePatternEnabled {
+            return pattern.pattern == preset.pattern.pattern
+                && pattern.baseColor == preset.pattern.baseColor
+                && pattern.accentColor == preset.pattern.accentColor
+                && pattern.rainbow == preset.pattern.rainbow
+        }
+        guard hardwareEffect == preset.hardwareEffect else { return false }
+        if hardwareEffect == .static {
+            return staticColor == preset.staticColor
+        }
+        return true
+    }
+
+    public var matchingPresetName: String? {
+        Self.presets.first { matches($0) }?.presetName
+    }
+
     public func sanitizedForSave() -> LightingSettings {
         var copy = self
         if copy.hardwareEffect == .off && !copy.softwarePatternEnabled {
