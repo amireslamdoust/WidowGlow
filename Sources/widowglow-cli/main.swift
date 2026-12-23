@@ -1,8 +1,10 @@
+import Darwin
 import Foundation
 import WidowGlowCore
 
 struct CLI {
     let controller = KeyboardController()
+    private var watchdog: Process?
 
     func run(arguments: [String]) {
         var args = arguments
@@ -80,13 +82,32 @@ struct CLI {
         if let fps = parseInt(flag: "--fps", in: args) { config.fpsCap = fps }
         try controller.setBrightness(percent: 100)
         controller.startPattern(config)
+        _ = ProcessGuard.startWatchdog()
         print("Running pattern \(pattern.displayName). Press Ctrl+C to stop.")
         if controller.keyListenerActive {
             print("Key listener: active")
         } else {
             print("Input Monitoring not granted")
         }
-        RunLoop.main.run()
+        signal(SIGINT, SIG_IGN)
+        signal(SIGTERM, SIG_IGN)
+        signal(SIGHUP, SIG_IGN)
+        let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
+        let terminate = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        let hangup = DispatchSource.makeSignalSource(signal: SIGHUP, queue: .main)
+        let stop = { [controller] in
+            controller.prepareForQuit()
+            exit(0)
+        }
+        interrupt.setEventHandler(handler: stop)
+        terminate.setEventHandler(handler: stop)
+        hangup.setEventHandler(handler: stop)
+        interrupt.resume()
+        terminate.resume()
+        hangup.resume()
+        withExtendedLifetime([interrupt, terminate, hangup]) {
+            RunLoop.main.run()
+        }
     }
 
     private func runKey(_ args: [String]) throws {
@@ -177,6 +198,14 @@ struct CLI {
           radarSweep, raindrops, knightRider
         """
     }
+}
+
+if ProcessInfo.processInfo.environment["WIDOWGLOW_CRASH_AFTER_START"] == "1" {
+    let controller = KeyboardController()
+    _ = ProcessGuard.startWatchdog()
+    controller.startPattern(PatternConfiguration(pattern: .reactiveBurst))
+    Thread.sleep(forTimeInterval: 0.4)
+    abort()
 }
 
 CLI().run(arguments: CommandLine.arguments)

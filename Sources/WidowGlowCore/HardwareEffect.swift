@@ -23,22 +23,35 @@ public enum HardwareEffect: String, CaseIterable, Sendable, Codable {
         }
     }
 
-    public func report(color: RGBColor, speed: UInt8 = 0x02) -> RazerReport {
+    public var summary: String {
+        switch self {
+        case .off: return "Backlight off for this session only."
+        case .static: return "Every key lit in the static colour."
+        case .breathing: return "Static colour brightens and dims."
+        case .spectrum: return "All keys cycle through the rainbow."
+        case .wave: return "Rainbow band travels across the keys."
+        case .reactive: return "Pressed key flashes, then fades."
+        case .starlight: return "Random keys twinkle in static colour."
+        case .custom: return "Shows a custom per-key frame."
+        }
+    }
+
+    public func report(color: RGBColor, speed: UInt8 = 0x02, store: UInt8 = RazerDeviceID.noStore) -> RazerReport {
         switch self {
         case .off:
-            return RazerCommandFactory.effectNone()
+            return RazerCommandFactory.effectNone(store: store)
         case .static:
-            return RazerCommandFactory.effectStatic(color)
+            return RazerCommandFactory.effectStatic(color, store: store)
         case .breathing:
-            return RazerCommandFactory.effectBreathing(color: color)
+            return RazerCommandFactory.effectBreathing(color: color, store: store)
         case .spectrum:
-            return RazerCommandFactory.effectSpectrum()
+            return RazerCommandFactory.effectSpectrum(store: store)
         case .wave:
-            return RazerCommandFactory.effectWave()
+            return RazerCommandFactory.effectWave(store: store)
         case .reactive:
-            return RazerCommandFactory.effectReactive(speed: speed, color: color)
+            return RazerCommandFactory.effectReactive(speed: speed, color: color, store: store)
         case .starlight:
-            return RazerCommandFactory.effectStarlight(speed: min(speed, 3), color: color)
+            return RazerCommandFactory.effectStarlight(speed: min(speed, 3), color: color, store: store)
         case .custom:
             return RazerCommandFactory.applyCustomFrame()
         }
@@ -84,6 +97,24 @@ public enum SoftwarePattern: String, CaseIterable, Sendable, Codable {
             return true
         default:
             return false
+        }
+    }
+
+    public var summary: String {
+        switch self {
+        case .rippleExplosion: return "Ring races out from each key press."
+        case .reactiveBurst: return "Key and neighbours bloom, then fade."
+        case .crosshairLaser: return "Cross lights that key's row and column."
+        case .fireworkSparks: return "Sparks fly out; some appear on their own."
+        case .keyTrail: return "Pressed keys stay lit, then fade away."
+        case .typingHeatmap: return "Often-used keys glow hotter than others."
+        case .matrixRain: return "Streaks fall down each column."
+        case .fireEmbers: return "Fire flickers up from the bottom row."
+        case .auroraPlasma: return "Soft colour bands drift across keys."
+        case .cyberpunkPulse: return "Neon bands slide sideways and pulse."
+        case .radarSweep: return "Bright sweep rotates around the centre."
+        case .raindrops: return "Rings expand at random keys and typing."
+        case .knightRider: return "Scanner slides left and right each row."
         }
     }
 }

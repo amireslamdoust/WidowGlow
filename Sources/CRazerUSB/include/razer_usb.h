@@ -34,6 +34,16 @@ void razer_usb_close(razer_usb_device *device);
 
 int razer_usb_is_open(const razer_usb_device *device);
 
+/// Returns 1 when the open handle still answers GetDeviceVendor.
+int razer_usb_is_alive(razer_usb_device *device);
+
+typedef void (*razer_usb_event_cb)(int attached, void *context);
+
+/// Watch for BlackWidow V3 attach and detach. Safe to call more than once.
+int razer_usb_watch_start(razer_usb_event_cb callback, void *context);
+
+void razer_usb_watch_stop(void);
+
 uint16_t razer_usb_report_index(const razer_usb_device *device);
 
 int32_t razer_usb_last_error(const razer_usb_device *device);

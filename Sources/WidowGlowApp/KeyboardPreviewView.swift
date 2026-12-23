@@ -8,82 +8,85 @@ struct KeyboardPreviewView: View {
     var showsLabels: Bool = true
 
     var body: some View {
-        GeometryReader { geometry in
-            let spacing: CGFloat = 2
-            let cell = max(12, (geometry.size.width - spacing * CGFloat(KeyboardMatrix.cols - 1)) / CGFloat(KeyboardMatrix.cols))
-            VStack(alignment: .leading, spacing: spacing) {
-                ForEach(0..<KeyboardMatrix.rows, id: \.self) { row in
-                    HStack(spacing: spacing) {
-                        ForEach(0..<KeyboardMatrix.cols, id: \.self) { col in
-                            cellView(row: row, col: col, size: cell)
+        KeyboardPreviewSizer {
+            GeometryReader { geometry in
+                let gap = CGFloat(KeyboardVisualLayout.keyGap)
+                let inset = CGFloat(KeyboardVisualLayout.previewPadding)
+                let contentWidth = max(0, geometry.size.width - inset * 2)
+                let unit = CGFloat(KeyboardVisualLayout.unitWidth(forContentWidth: contentWidth))
+                VStack(alignment: .leading, spacing: gap) {
+                    ForEach(Array(KeyboardVisualLayout.rows.enumerated()), id: \.offset) { rowIndex, row in
+                        HStack(alignment: .top, spacing: gap) {
+                            ForEach(Array(row.enumerated()), id: \.offset) { _, item in
+                                keyView(item, unit: unit, gap: gap)
+                            }
                         }
+                        .frame(height: unit, alignment: .top)
+                        .zIndex(Double(KeyboardVisualLayout.rowCount - rowIndex))
                     }
                 }
+                .frame(width: contentWidth, alignment: .leading)
+                .padding(inset)
             }
-            .frame(width: geometry.size.width, alignment: .leading)
+            .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(Color.white.opacity(0.08), lineWidth: 1)
+            )
         }
-        .frame(height: 172)
-        .padding(10)
-        .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.white.opacity(0.08), lineWidth: 1)
-        )
     }
 
     @ViewBuilder
-    private func cellView(row: Int, col: Int, size: CGFloat) -> some View {
-        let key = USQWERTYLayout.key(row: row, col: col)
-        let color = matrix[row, col]
-        RoundedRectangle(cornerRadius: 3)
-            .fill(key == nil ? Color.white.opacity(0.05) : Color(color))
-            .shadow(color: key == nil ? .clear : Color(color).opacity(0.55), radius: 2, y: 0)
-            .frame(width: size, height: size)
-            .overlay(
-                RoundedRectangle(cornerRadius: 3)
-                    .stroke(selected?.row == row && selected?.col == col ? Color.white : Color.white.opacity(0.08), lineWidth: 1)
-            )
-            .overlay {
-                if showsLabels, let key {
-                    Text(shortLabel(key.label))
-                        .font(.system(size: max(6, size * 0.38), weight: .medium, design: .monospaced))
-                        .foregroundStyle(luma(color) > 420 ? Color.black : Color.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .padding(.horizontal, 1)
+    private func keyView(_ item: VisualKey, unit: CGFloat, gap: CGFloat) -> some View {
+        let width = CGFloat(item.units) * unit + CGFloat(max(0, item.units - 1)) * gap
+        if item.continuation {
+            Color.clear.frame(width: width, height: unit)
+        } else if let row = item.ledRow, let col = item.ledCol {
+            let color = matrix[row, col]
+            let key = USQWERTYLayout.key(row: row, col: col)
+            let height = item.tall ? unit * 2 + gap : unit
+            RoundedRectangle(cornerRadius: 3)
+                .fill(Color(color))
+                .frame(width: width, height: height)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 3)
+                        .stroke(selected?.row == row && selected?.col == col ? Color.white : Color.white.opacity(0.10), lineWidth: 1)
+                )
+                .overlay {
+                    if showsLabels {
+                        Text(item.shortLabel)
+                            .font(.system(size: max(7, unit * 0.42), weight: .semibold, design: .rounded))
+                            .foregroundStyle(luma(color) > 420 ? Color.black : Color.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.4)
+                            .padding(.horizontal, 1)
+                    }
                 }
-            }
-            .onTapGesture {
-                if let key {
-                    onSelect?(key)
+                .onTapGesture {
+                    if let key {
+                        onSelect?(key)
+                    }
                 }
-            }
-            .help(key?.label ?? "")
-    }
-
-    private func shortLabel(_ label: String) -> String {
-        switch label {
-        case "Space": return "Spc"
-        case "Bksp": return "Bk"
-        case "Enter": return "Ent"
-        case "LShift": return "Sh"
-        case "RShift": return "Sh"
-        case "LCtrl": return "Ct"
-        case "RCtrl": return "Ct"
-        case "LCmd": return "Cmd"
-        case "LAlt": return "Alt"
-        case "RAlt": return "Alt"
-        case "Caps": return "Cap"
-        case "PrtSc": return "Prt"
-        case "ScrLk": return "Scr"
-        case "Pause": return "Pau"
-        case "NumEnt": return "Ent"
-        default:
-            return label.count <= 3 ? label : String(label.prefix(3))
+                .help(item.label)
+        } else {
+            Color.clear.frame(width: width, height: unit)
         }
     }
 
     private func luma(_ color: WidowGlowCore.RGBColor) -> Int {
         Int(color.r) * 3 + Int(color.g) * 6 + Int(color.b)
+    }
+}
+
+private struct KeyboardPreviewSizer: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 640
+        let height = CGFloat(KeyboardVisualLayout.previewHeight(forOuterWidth: width))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let subview = subviews.first else { return }
+        subview.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }

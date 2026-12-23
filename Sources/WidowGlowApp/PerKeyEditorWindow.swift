@@ -18,7 +18,7 @@ struct PerKeyEditorWindow: View {
                     model.selectedEditorKey = key
                 }
             )
-            .frame(minHeight: 180)
+            .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Text(model.selectedEditorKey.map { "\($0.label)  (\($0.row), \($0.col))" } ?? "No key selected")
                 Spacer()

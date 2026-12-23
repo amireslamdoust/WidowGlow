@@ -70,12 +70,15 @@ public final class USBDeviceTransport: HIDTransport {
         lock.lock()
         defer { lock.unlock() }
         guard let handle else { return false }
-        return razer_usb_is_open(handle) != 0
+        return razer_usb_is_alive(handle) != 0
     }
 
     public func refresh() throws {
         lock.lock()
         defer { lock.unlock() }
+        if let handle, razer_usb_is_alive(handle) != 0 {
+            return
+        }
         closeLocked()
         try openLocked()
     }
@@ -133,6 +136,7 @@ public final class USBDeviceTransport: HIDTransport {
             razer_usb_set_report(handle, pointer.baseAddress, UInt16(pointer.count))
         }
         guard result == 0 else {
+            closeLocked()
             throw WidowGlowError.reportFailed(result)
         }
     }
@@ -144,8 +148,43 @@ public final class USBDeviceTransport: HIDTransport {
             razer_usb_get_report(handle, pointer.baseAddress, UInt16(pointer.count))
         }
         guard result == 0 else {
+            closeLocked()
             throw WidowGlowError.reportFailed(result)
         }
         return try RazerReport(bytes: buffer)
+    }
+}
+
+public final class USBHotplugMonitor {
+    public var onAttach: (() -> Void)?
+    public var onDetach: (() -> Void)?
+    private var started = false
+
+    public init() {}
+
+    deinit {
+        stop()
+    }
+
+    public func start() {
+        guard !started else { return }
+        started = true
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        let callback: razer_usb_event_cb = { attached, ctx in
+            guard let ctx else { return }
+            let monitor = Unmanaged<USBHotplugMonitor>.fromOpaque(ctx).takeUnretainedValue()
+            if attached != 0 {
+                monitor.onAttach?()
+            } else {
+                monitor.onDetach?()
+            }
+        }
+        _ = razer_usb_watch_start(callback, context)
+    }
+
+    public func stop() {
+        guard started else { return }
+        started = false
+        razer_usb_watch_stop()
     }
 }

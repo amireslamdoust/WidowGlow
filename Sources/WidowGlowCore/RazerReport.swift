@@ -12,6 +12,9 @@ public enum RazerDeviceID {
     public static let customRowTransactionID: UInt8 = 0x1F
     public static let backlightLED: UInt8 = 0x05
     public static let varStore: UInt8 = 0x01
+    public static let noStore: UInt8 = 0x00
+    public static let waveDirectionRight: UInt8 = 0x01
+    public static let waveSpeed: UInt8 = 0x28
 }
 
 public struct RazerReport: Equatable, Sendable {
@@ -127,13 +130,13 @@ public struct RazerReport: Equatable, Sendable {
 }
 
 public enum RazerCommandFactory {
-    public static func brightness(_ value: UInt8) -> RazerReport {
+    public static func brightness(_ value: UInt8, store: UInt8 = RazerDeviceID.varStore) -> RazerReport {
         RazerReport.make(
             transactionID: RazerDeviceID.effectTransactionID,
             dataSize: 0x03,
             commandClass: 0x0F,
             commandID: 0x04,
-            arguments: [RazerDeviceID.varStore, RazerDeviceID.backlightLED, value]
+            arguments: [store, RazerDeviceID.backlightLED, value]
         )
     }
 
@@ -157,41 +160,49 @@ public enum RazerCommandFactory {
         )
     }
 
-    public static func effectNone() -> RazerReport {
-        effectBase(size: 0x06, effect: 0x00, extra: [])
+    public static func effectNone(store: UInt8 = RazerDeviceID.noStore) -> RazerReport {
+        effectBase(size: 0x06, effect: 0x00, extra: [], store: store)
     }
 
-    public static func effectStatic(_ color: RGBColor) -> RazerReport {
-        effectBase(size: 0x09, effect: 0x01, extra: [0x00, 0x00, 0x01, color.r, color.g, color.b])
+    public static func effectStatic(_ color: RGBColor, store: UInt8 = RazerDeviceID.noStore) -> RazerReport {
+        effectBase(size: 0x09, effect: 0x01, extra: [0x00, 0x00, 0x01, color.r, color.g, color.b], store: store)
     }
 
-    public static func effectBreathing(color: RGBColor?) -> RazerReport {
+    public static func effectBreathing(color: RGBColor?, store: UInt8 = RazerDeviceID.noStore) -> RazerReport {
         if let color {
-            return effectBase(size: 0x09, effect: 0x02, extra: [0x01, 0x00, 0x01, color.r, color.g, color.b])
+            return effectBase(size: 0x09, effect: 0x02, extra: [0x01, 0x00, 0x01, color.r, color.g, color.b], store: store)
         }
-        return effectBase(size: 0x06, effect: 0x02, extra: [])
+        return effectBase(size: 0x06, effect: 0x02, extra: [], store: store)
     }
 
-    public static func effectSpectrum() -> RazerReport {
-        effectBase(size: 0x06, effect: 0x03, extra: [])
+    public static func effectSpectrum(store: UInt8 = RazerDeviceID.noStore) -> RazerReport {
+        effectBase(size: 0x06, effect: 0x03, extra: [], store: store)
     }
 
-    public static func effectWave(direction: UInt8 = 0x01) -> RazerReport {
-        let dir = min(direction, 0x02)
-        return effectBase(size: 0x06, effect: 0x04, extra: [dir, 0x28, 0x00])
+    /// OpenRazer BlackWidow V3 Wave: VARSTORE/NOSTORE, backlight, effect 0x04, direction, speed 0x28.
+    public static func effectWave(
+        direction: UInt8 = RazerDeviceID.waveDirectionRight,
+        store: UInt8 = RazerDeviceID.noStore
+    ) -> RazerReport {
+        let dir = min(max(direction, 0x00), 0x02)
+        return effectBase(size: 0x06, effect: 0x04, extra: [dir, RazerDeviceID.waveSpeed, 0x00], store: store)
     }
 
-    public static func effectReactive(speed: UInt8, color: RGBColor) -> RazerReport {
+    public static func storedWave() -> RazerReport {
+        effectWave(direction: RazerDeviceID.waveDirectionRight, store: RazerDeviceID.varStore)
+    }
+
+    public static func effectReactive(speed: UInt8, color: RGBColor, store: UInt8 = RazerDeviceID.noStore) -> RazerReport {
         let clamped = max(1, min(4, speed))
-        return effectBase(size: 0x09, effect: 0x05, extra: [0x00, clamped, 0x01, color.r, color.g, color.b])
+        return effectBase(size: 0x09, effect: 0x05, extra: [0x00, clamped, 0x01, color.r, color.g, color.b], store: store)
     }
 
-    public static func effectStarlight(speed: UInt8, color: RGBColor?) -> RazerReport {
+    public static func effectStarlight(speed: UInt8, color: RGBColor?, store: UInt8 = RazerDeviceID.noStore) -> RazerReport {
         let clamped = max(1, min(3, speed))
         if let color {
-            return effectBase(size: 0x09, effect: 0x07, extra: [0x00, clamped, 0x01, color.r, color.g, color.b])
+            return effectBase(size: 0x09, effect: 0x07, extra: [0x00, clamped, 0x01, color.r, color.g, color.b], store: store)
         }
-        return effectBase(size: 0x06, effect: 0x07, extra: [0x00, clamped, 0x00])
+        return effectBase(size: 0x06, effect: 0x07, extra: [0x00, clamped, 0x00], store: store)
     }
 
     public static func applyCustomFrame() -> RazerReport {
@@ -224,8 +235,8 @@ public enum RazerCommandFactory {
         )
     }
 
-    private static func effectBase(size: UInt8, effect: UInt8, extra: [UInt8]) -> RazerReport {
-        var arguments: [UInt8] = [RazerDeviceID.varStore, RazerDeviceID.backlightLED, effect]
+    private static func effectBase(size: UInt8, effect: UInt8, extra: [UInt8], store: UInt8) -> RazerReport {
+        var arguments: [UInt8] = [store, RazerDeviceID.backlightLED, effect]
         arguments.append(contentsOf: extra)
         return RazerReport.make(
             transactionID: RazerDeviceID.effectTransactionID,

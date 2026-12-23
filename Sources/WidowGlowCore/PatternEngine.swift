@@ -1,7 +1,14 @@
 import Foundation
 
 public final class PatternEngine: @unchecked Sendable {
-    public private(set) var configuration: PatternConfiguration
+    private var configurationStorage: PatternConfiguration
+    private let lock = NSRecursiveLock()
+
+    public var configuration: PatternConfiguration {
+        lock.lock()
+        defer { lock.unlock() }
+        return configurationStorage
+    }
     private var events: [KeyPressEvent] = []
     private var heat: [Double]
     private var rainHeads: [Double]
@@ -20,7 +27,7 @@ public final class PatternEngine: @unchecked Sendable {
     }
 
     public init(configuration: PatternConfiguration = PatternConfiguration(), seed: UInt64 = 0xC0FFEE) {
-        self.configuration = configuration
+        self.configurationStorage = configuration
         self.heat = Array(repeating: 0, count: KeyboardMatrix.cellCount)
         self.rainHeads = (0..<KeyboardMatrix.cols).map { Double(($0 * 7) % KeyboardMatrix.rows) }
         self.drops = []
@@ -29,10 +36,14 @@ public final class PatternEngine: @unchecked Sendable {
     }
 
     public func updateConfiguration(_ configuration: PatternConfiguration) {
-        self.configuration = configuration
+        lock.lock()
+        defer { lock.unlock() }
+        self.configurationStorage = configuration
     }
 
     public func registerKeyPress(row: Int, col: Int, at time: TimeInterval) {
+        lock.lock()
+        defer { lock.unlock() }
         guard KeyboardMatrix.isValid(row: row, col: col) else { return }
         events.append(KeyPressEvent(row: row, col: col, timestamp: time))
         let index = row * KeyboardMatrix.cols + col
@@ -46,36 +57,61 @@ public final class PatternEngine: @unchecked Sendable {
     }
 
     public func render(at time: TimeInterval) -> KeyboardMatrix {
+        lock.lock()
+        defer { lock.unlock() }
         prune(before: time)
         decayHeat()
+        let frame: KeyboardMatrix
         switch configuration.pattern {
         case .rippleExplosion:
-            return renderRipple(at: time)
+            frame = renderRipple(at: time)
         case .reactiveBurst:
-            return renderReactiveBurst(at: time)
+            frame = renderReactiveBurst(at: time)
         case .crosshairLaser:
-            return renderCrosshair(at: time)
+            frame = renderCrosshair(at: time)
         case .fireworkSparks:
-            return renderFireworks(at: time)
+            frame = renderFireworks(at: time)
         case .keyTrail:
-            return renderTrail(at: time)
+            frame = renderTrail(at: time)
         case .typingHeatmap:
-            return renderHeatmap()
+            frame = renderHeatmap()
         case .matrixRain:
-            return renderMatrixRain(at: time)
+            frame = renderMatrixRain(at: time)
         case .fireEmbers:
-            return renderFire(at: time)
+            frame = renderFire(at: time)
         case .auroraPlasma:
-            return renderPlasma(at: time)
+            frame = renderPlasma(at: time)
         case .cyberpunkPulse:
-            return renderCyberpunk(at: time)
+            frame = renderCyberpunk(at: time)
         case .radarSweep:
-            return renderRadar(at: time)
+            frame = renderRadar(at: time)
         case .raindrops:
-            return renderRaindrops(at: time)
+            frame = renderRaindrops(at: time)
         case .knightRider:
-            return renderKnightRider(at: time)
+            frame = renderKnightRider(at: time)
         }
+        return ensureVisibleBase(frame)
+    }
+
+    private func ensureVisibleBase(_ matrix: KeyboardMatrix) -> KeyboardMatrix {
+        var lit = matrix
+        let floor = visibleBaseColor()
+        for row in 0..<KeyboardMatrix.rows {
+            for col in 0..<KeyboardMatrix.cols {
+                let color = lit[row, col]
+                if Int(color.r) + Int(color.g) + Int(color.b) < 36 {
+                    lit[row, col] = floor
+                }
+            }
+        }
+        return lit
+    }
+
+    private func visibleBaseColor() -> RGBColor {
+        if configuration.baseColor == .black {
+            return RGBColor(r: 28, g: 28, b: 28)
+        }
+        return configuration.baseColor.scaled(by: 0.28)
     }
 
     private func prune(before time: TimeInterval) {

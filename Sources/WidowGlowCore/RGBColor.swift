@@ -11,6 +11,20 @@ public struct RGBColor: Equatable, Hashable, Sendable, Codable {
         self.b = b
     }
 
+    public init(red: Double, green: Double, blue: Double) {
+        self.r = Self.channel(red)
+        self.g = Self.channel(green)
+        self.b = Self.channel(blue)
+    }
+
+    public static func channel(_ value: Double) -> UInt8 {
+        guard value.isFinite else { return 0 }
+        let scaled = (value * 255).rounded()
+        if scaled <= 0 { return 0 }
+        if scaled >= 255 { return 255 }
+        return UInt8(scaled)
+    }
+
     public init(hex: String) throws {
         var value = hex.trimmingCharacters(in: .whitespacesAndNewlines)
         if value.hasPrefix("#") {

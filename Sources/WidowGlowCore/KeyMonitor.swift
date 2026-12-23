@@ -12,8 +12,20 @@ public final class KeyMonitor: @unchecked Sendable {
     private var threadRunLoop: CFRunLoop?
     private let ready = DispatchSemaphore(value: 0)
     private let lock = NSLock()
-    public private(set) var isRunning = false
-    public private(set) var permissionGranted = false
+    private var runningFlag = false
+    private var permissionFlag = false
+
+    public var isRunning: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return runningFlag
+    }
+
+    public var permissionGranted: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return permissionFlag
+    }
 
     public init() {}
 
@@ -30,12 +42,30 @@ public final class KeyMonitor: @unchecked Sendable {
         CGRequestListenEventAccess()
     }
 
+    public func ensureRunning() {
+        lock.lock()
+        let currentHandler = handler
+        let currentTap = tap
+        let running = runningFlag
+        lock.unlock()
+        guard let currentHandler else { return }
+        if running, let currentTap, CGEvent.tapIsEnabled(tap: currentTap) {
+            return
+        }
+        start(handler: currentHandler)
+    }
+
     public func start(handler: @escaping Handler) {
         stop()
+        lock.lock()
         self.handler = handler
-        permissionGranted = Self.hasListenPermission()
-        guard permissionGranted else {
-            isRunning = false
+        permissionFlag = Self.hasListenPermission()
+        let allowed = permissionFlag
+        if !allowed {
+            runningFlag = false
+        }
+        lock.unlock()
+        guard allowed else {
             return
         }
 
@@ -69,7 +99,7 @@ public final class KeyMonitor: @unchecked Sendable {
         source = nil
         handler = nil
         threadRunLoop = nil
-        isRunning = false
+        runningFlag = false
         lock.unlock()
     }
 
@@ -82,16 +112,22 @@ public final class KeyMonitor: @unchecked Sendable {
             }
             let monitor = Unmanaged<KeyMonitor>.fromOpaque(userInfo).takeUnretainedValue()
             if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                if let tap = monitor.tap {
+                monitor.lock.lock()
+                let tap = monitor.tap
+                monitor.lock.unlock()
+                if let tap {
                     CGEvent.tapEnable(tap: tap, enable: true)
                 }
                 return Unmanaged.passUnretained(event)
             }
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+            monitor.lock.lock()
+            let handler = monitor.handler
+            monitor.lock.unlock()
             if type == .keyDown {
-                monitor.handler?(keyCode)
+                handler?(keyCode)
             } else if type == .flagsChanged, monitor.isModifierPress(keyCode: keyCode, flags: event.flags) {
-                monitor.handler?(keyCode)
+                handler?(keyCode)
             }
             return Unmanaged.passUnretained(event)
         }
@@ -105,8 +141,10 @@ public final class KeyMonitor: @unchecked Sendable {
             callback: callback,
             userInfo: userInfo
         ) else {
-            permissionGranted = false
-            isRunning = false
+            lock.lock()
+            permissionFlag = false
+            runningFlag = false
+            lock.unlock()
             ready.signal()
             return
         }
@@ -117,8 +155,8 @@ public final class KeyMonitor: @unchecked Sendable {
         self.tap = tap
         self.source = source
         self.threadRunLoop = loop
-        self.isRunning = true
-        self.permissionGranted = true
+        self.runningFlag = true
+        self.permissionFlag = true
         lock.unlock()
 
         if let source {

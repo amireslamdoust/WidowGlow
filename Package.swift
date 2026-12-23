@@ -9,7 +9,8 @@ let package = Package(
     products: [
         .library(name: "WidowGlowCore", targets: ["WidowGlowCore"]),
         .executable(name: "WidowGlowApp", targets: ["WidowGlowApp"]),
-        .executable(name: "widowglow-cli", targets: ["widowglow-cli"])
+        .executable(name: "widowglow-cli", targets: ["widowglow-cli"]),
+        .executable(name: "widowglow-watchdog", targets: ["widowglow-watchdog"])
     ],
     targets: [
         .target(
@@ -42,9 +43,13 @@ let package = Package(
             name: "widowglow-cli",
             dependencies: ["WidowGlowCore"]
         ),
+        .executableTarget(
+            name: "widowglow-watchdog",
+            dependencies: ["WidowGlowCore"]
+        ),
         .testTarget(
             name: "WidowGlowCoreTests",
-            dependencies: ["WidowGlowCore"]
+            dependencies: ["WidowGlowCore", "widowglow-cli"]
         )
     ]
 )
